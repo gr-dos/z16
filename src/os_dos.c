@@ -214,9 +214,18 @@ int os_scr_open(struct os_screen *s, int force_mono)
     union REGS r;
     unsigned char rows;
 
+    /* Equipment word bits 4-5 = 11: monochrome adapter (MDA, Hercules) */
+    unsigned equip = *(unsigned FAR *)MK_FP(0x0040, 0x0010);
+
     r.h.ah = 0x0F;
     int86(0x10, &r, &r);
-    if (r.h.al == 7) {
+    if ((equip & 0x30) == 0x30 && r.h.al != 7) {
+        r.x.ax = 0x0007;
+        int86(0x10, &r, &r);
+        r.h.ah = 0x0F;
+        int86(0x10, &r, &r);
+    }
+    if (r.h.al == 7 || (equip & 0x30) == 0x30) {
         video = MK_FP(0xB000, 0);
         s->mono = 1;
     } else {
