@@ -2,33 +2,37 @@
 #
 # Test z16.exe under DOSBox-X.
 #
-# One batch file runs every DOS-side step, and the results are checked
-# on the host afterwards.  Each step N records z16's exit status in
-# RN.TXT and its standard output in ON.TXT.  DOS cannot redirect
-# standard error, so diagnostics are not checked.  rc.bat uses goto
-# rather than "if errorlevel N echo ... >file" because the DOSBox-X
-# shell opens the redirection even when the test is false.
+# Batch files run every DOS-side step, and the results are checked on
+# the host afterwards.  Step N records z16's exit status in RN.TXT and
+# its standard output in ON.TXT; steps are named here and numbered as
+# they are added.  DOS cannot redirect standard error, so diagnostics
+# are only checked by tests/host.sh.  rc.bat uses goto rather than "if
+# errorlevel N echo ... >file" because the DOSBox-X shell opens the
+# redirection even when the test is false.
 #
-# DOSBox-X runs as an 8086 ("cputype=8086", "machine=cga", or
-# "machine=hercules" for the monochrome steps), so an instruction newer
-# than the 8086 is an invalid-opcode crash and a failed step.
+# DOSBox-X runs as an 8086 ("cputype=8086"), so an instruction newer
+# than the 8086 is an invalid-opcode crash and a failed step: first as
+# a CGA machine (colour), then as a Hercules machine (monochrome
+# adapter, video memory at B000h).
 #
-# To add a test: add a step to the batch file (command, then
-# "call rc N") and the matching rc/expect/check lines below.
+# Needs python3 (tests/stories.py, tests/screen.py) and the fixtures of
+# scripts/fetch-fixtures.
 #
 # Usage: tests/run.sh [path/to/z16.exe]
 # Environment: DOSBOX (default dosbox-x), KEEP=1 to keep the work
-#              directory, Z16_FIXTURES (default build/fixtures) for the
-#              downloaded stories of tests/games.sh.
+#              directory, Z16_FIXTURES (default build/fixtures),
+#              Z16_WALK=0 to skip the complete games.
 
 set -u
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 exe=${1:-$top/z16.exe}
+fx=${Z16_FIXTURES:-$top/build/fixtures}
 DOSBOX=${DOSBOX:-dosbox-x}
 
 command -v "$DOSBOX" >/dev/null || { echo "$DOSBOX not found" >&2; exit 2; }
 [ -f "$exe" ] || { echo "$exe not found" >&2; exit 2; }
+[ -f "$fx/zork1.z3" ] || { echo "fixtures missing: run scripts/fetch-fixtures" >&2; exit 2; }
 exe=$(cd "$(dirname "$exe")" && pwd)/$(basename "$exe")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/dosz16.XXXXXX")
@@ -42,6 +46,8 @@ export LC_ALL
 
 cd "$work" || exit 2
 cp "$exe" z16.exe
+python3 "$top/tests/stories.py" "$work" || exit 2
+cp "$fx"/*.z3 "$fx"/*.z5 .
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -65,43 +71,124 @@ echo rc4 >c:\r%1.txt
 :end
 EOS
 
-cat > steps.bat <<'EOS'
-@echo off
-rem --- help and version
-z16 --help >o1.txt
-call rc 1
-z16 -h >o2.txt
-call rc 2
-z16 -? >o3.txt
-call rc 3
-z16 --version >o4.txt
-call rc 4
-rem --- usage errors
-z16 --bogus >o5.txt
-call rc 5
-z16 >o6.txt
-call rc 6
-z16 a.z3 b.z3 >o7.txt
-call rc 7
-EOS
+: > empty.txt
+n=0
+batch=cga.bat
+printf '@echo off\r\n' > cga.bat
+printf '@echo off\r\n' > herc.bat
+
+# step NAME COMMAND...: a DOS step in the current batch file
+step() {
+    n=$((n + 1))
+    eval "step_$1=$n"
+    shift
+    printf '%s >o%d.txt\r\ncall rc %d\r\n' "$*" "$n" "$n" >> "$batch"
+}
+
+# ---- command line ----
+step help z16 --help
+step help_h z16 -h
+step help_q z16 -?
+step version z16 --version
+step badopt z16 --bogus
+step nostory z16
+step twostor z16 a.z3 b.z3
+step badnum z16 -c x hello5.z5
+
+# ---- stories that cannot be loaded ----
+step missing z16 nosuch.z5
+step empty z16 empty.z5
+step trunc z16 trunc.z5
+step ver6 z16 ver6.z5
+step ver4 z16 ver4.z5
+step badstat z16 badstat.z5
+
+# ---- diagnostic stories ----
+step hello3 z16 hello3.z3 '<empty.txt'
+step hello5 z16 hello5.z5 '<empty.txt'
+step recurse z16 recurse.z5 '<empty.txt'
+step deep z16 deep.z5 '<empty.txt'
+step stackov z16 stackov.z5 '<empty.txt'
+step underflw z16 underflw.z5 '<empty.txt'
+step illegal3 z16 illegal3.z3 '<empty.txt'
+step badwrite z16 badwrite.z5 '<empty.txt'
+step divzero z16 divzero.z5 '<empty.txt'
+step arith z16 arith.z5 '<empty.txt'
+step objects3 z16 objects3.z3 '<empty.txt'
+step objects5 z16 objects5.z5 '<empty.txt'
+step tables z16 tables.z5 '<empty.txt'
+step big5 z16 big5.z5 '<empty.txt'
+step big5c0 z16 -c 0 big5.z5 '<empty.txt'
+step big3c0 z16 -c 0 big3.z3 '<empty.txt'
+
+# ---- third-party test suites ----
+echo all > all.txt
+step czech z16 czech.z5 '<empty.txt'
+step praxix z16 -u 2 praxix.z5 '<all.txt'
+
+# ---- screen mode (CGA colour) ----
+printf 'a\033\110\nhello world\nfoo\033\073\001\001' > input.key
+printf 'x' > any.key
+printf 'open mailbox\n' > zork.key
+step input z16 -k input.key -S input.scr input.z5
+step windows z16 -k any.key -S win.scr windows.z5
+step winmono z16 -m -k any.key -S winm.scr windows.z5
+step zorkscr z16 -k zork.key -S zork.scr zork1.z3
+
+# ---- save and restore ----
+printf 'T1.SAV\nT1.SAV\n' > save5.in
+printf 'open mailbox\ntake leaflet\nsave\nZ1.SAV\nnorth\ndrop leaflet\nrestore\nZ1.SAV\ninventory\nlook\n' > zs1.in
+printf 'restore\nZ1.SAV\ninventory\n' > zs2.in
+printf 'open mailbox\ntake leaflet\nrestore\nJUNK.SAV\ninventory\n' > zs3.in
+printf 'open mailbox\ntake leaflet\nrestore\nT1.SAV\ninventory\n' > zs4.in
+printf 'not a save file at all, just text\r\n' > JUNK.SAV
+step save5 z16 save5.z5 '<save5.in'
+step zsave z16 -s 7 zork1.z3 '<zs1.in'
+step zrestore z16 -s 7 zork1.z3 '<zs2.in'
+step zjunk z16 -s 7 zork1.z3 '<zs3.in'
+step zforeign z16 -s 7 zork1.z3 '<zs4.in'
+
+# ---- complete games, in stream mode ----
+walks=
+if [ "${Z16_WALK:-1}" != 0 ]; then
+    for w in "$top"/tests/walkthroughs/*.txt; do
+        [ -f "$w" ] || continue
+        name=$(basename "$w" .txt)
+        story=$(ls "$name".z? 2>/dev/null | head -1)
+        [ -n "$story" ] || continue
+        seed=$(sed -n 's/^# seed: *//p' "$w")
+        grep -v '^#' "$w" | sed 's/$/\r/' > "$name.in"
+        step "w_$name" z16 -s "${seed:-1}" -v "$story" "<$name.in"
+        walks="$walks $name"
+    done
+fi
+
+# ---- monochrome adapter (Hercules) ----
+batch=herc.bat
+step hwin z16 -k any.key -S hwin.scr windows.z5
+step hzork z16 -k zork.key -S hzork.scr zork1.z3
 
 # dosbox MACHINE STEPS-FILE: run a batch file in an emulated 8086
 dosbox() {
-    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 600 \
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 1800 \
         "$DOSBOX" -defaultconf -silent -nogui -nomenu \
-        -set "dosbox machine=$1" -set "cpu cputype=8086" -set "cpu core=normal" \
-        -set "cpu cycles=max" \
+        -set "dosbox machine=$1" -set "cpu cputype=8086" \
+        -set "cpu core=normal" -set "cpu cycles=max" \
         -c "mount c \"$work\"" -c "c:" \
         -c "$2" -c "exit" >>dosbox.log 2>&1
 }
 
-dosbox cga steps.bat
+dosbox cga cga.bat
+dosbox hercules herc.bat
 
 # ------------------------------------------------------------------
 # checks
 
 ok()     { pass=$((pass + 1)); }
 not_ok() { echo "FAIL: $*"; fail=$((fail + 1)); }
+
+num() { eval "echo \$step_$1"; }
+out() { echo "O$(num "$1").TXT"; }
 
 # check NAME COMMAND...
 check() {
@@ -110,45 +197,179 @@ check() {
     if "$@"; then ok; else not_ok "$name"; fi
 }
 
-# rc STEP EXPECTED-STATUS
+# rc NAME EXPECTED-STATUS
 rc() {
-    got=$(tr -d ' \r' < "R$1.TXT" 2>/dev/null | sed 's/^rc//')
+    sn=$(num "$1")
+    got=$(tr -d ' \r' < "R$sn.TXT" 2>/dev/null | sed 's/^rc//')
     if [ "$got" = "$2" ]; then
         ok
     else
-        not_ok "step $1: exit status ${got:-missing}, expected $2"
+        not_ok "$1 (step $sn): exit status ${got:-missing}, expected $2"
     fi
 }
 
-# expect STEP < expected-lines; compares ON.TXT with CRs removed
+# has NAME TEXT: the step's output contains TEXT
+has() {
+    if tr -d '\r' < "$(out "$1")" 2>/dev/null | grep -qF -- "$2"; then
+        ok
+    else
+        not_ok "$1: no '$2'"
+    fi
+}
+
+# expect NAME < expected-lines; compares the output, trailing spaces and
+# CRs removed
 expect() {
-    tr -d '\r' < "O$1.TXT" 2>/dev/null > got.txt
-    cat > want.txt
+    tr -d '\r' < "$(out "$1")" 2>/dev/null | sed 's/ *$//' > got.txt
+    sed 's/ *$//' > want.txt
     if cmp -s got.txt want.txt; then
         ok
     else
-        not_ok "step $1: output differs"
-        diff want.txt got.txt | sed 's/^/    /'
+        not_ok "$1: output differs"
+        diff want.txt got.txt | head -20 | sed 's/^/    /'
     fi
 }
 
-# help and version
-rc 1 0
-check "step 1: help" grep -q '^Usage: z16' O1.TXT
-rc 2 0
-check "step 2: -h same as --help" cmp -s O1.TXT O2.TXT
-rc 3 0
-check "step 3: -? same as --help" cmp -s O1.TXT O3.TXT
-rc 4 0
-expect 4 <<EOS
+scr()  { python3 "$top/tests/screen.py" "$@"; }
+cell() { scr "$1" 80 --cell "$2" "$3"; }
+row()  { scr "$1" 80 --row "$2"; }
+
+# command line
+rc help 0
+has help "Usage: z16"
+rc help_h 0
+check "-h same as --help" cmp -s "$(out help)" "$(out help_h)"
+rc help_q 0
+check "-? same as --help" cmp -s "$(out help)" "$(out help_q)"
+rc version 0
+expect version <<EOS
 z16 (dos-z16) $(cat "$top/VERSION")
 EOS
+rc badopt 1
+expect badopt < /dev/null
+rc nostory 1
+rc twostor 1
+rc badnum 1
 
-# usage errors
-rc 5 1
-expect 5 < /dev/null
-rc 6 1
-rc 7 1
+# stories that cannot be loaded
+for s in missing empty trunc ver6 ver4 badstat; do
+    rc $s 2
+done
+
+# diagnostic stories
+rc hello3 0
+expect hello3 <<'EOS'
+Hello from a V3 story.
+EOS
+rc hello5 0
+expect hello5 <<'EOS'
+Hello from a V5 story.
+EOS
+rc recurse 0
+expect recurse <<'EOS'
+100
+EOS
+for s in deep stackov underflw illegal3 badwrite divzero; do
+    rc $s 3
+done
+has illegal3 "before"
+rc arith 0
+expect arith <<'EOS'
+-32768 0
+-32768 0
+-16384 0
+-3 1
+-3 -1
+3 -1
+-32767 0
+EOS
+rc objects3 0
+expect objects3 <<'EOS'
+box 1 3 0
+5 7 0 4 4 3 0
+999 3 2 0 0
+EOS
+rc objects5 0
+check "objects5 same as objects3" cmp -s "$(out objects3)" "$(out objects5)"
+rc tables 0
+expect tables <<'EOS'
+4
+ABCD
+EFGH
+8
+EOS
+for s in big5 big5c0 big3c0; do
+    rc $s 0
+    has $s "5005"
+    has $s "-257"
+    has $s "verify ok"
+done
+
+# third-party test suites
+rc czech 0
+has czech "Passed: 406, Failed: 0"
+rc praxix 0
+has praxix "All tests passed."
+
+# screen mode, colour
+rc input 0
+scr INPUT.SCR > input.txt
+for t in "char 97" "char 129" "char 13" "term 13 words 2 first known" \
+         "term 133 words 1 first" "[tick][tick]" "timed term 0 ticks 2"; do
+    check "input: $t" grep -qF -- "$t" input.txt
+done
+rc windows 0
+check "windows: reverse upper window" [ "$(cell WIN.SCR 0 0)" = 71 ]
+check "windows: erase in blue" [ "$(cell WIN.SCR 0 40)" = 17 ]
+check "windows: upper text" [ "$(row WIN.SCR 0)" = UPPER-REVERSE ]
+check "windows: set_cursor" [ "$(row WIN.SCR 2 | sed 's/^ *//')" = WRAPS-NOT ]
+check "windows: erase_line" [ -z "$(row WIN.SCR 1)" ]
+check "windows: red" [ "$(cell WIN.SCR 21 0)" = 04 ]
+check "windows: yellow on green" [ "$(cell WIN.SCR 22 0)" = 2E ]
+rc winmono 0
+check "-m: reverse" [ "$(cell WINM.SCR 0 0)" = 70 ]
+check "-m: no colour" [ "$(cell WINM.SCR 21 0)" = 07 ]
+check "-m: italic underlined" [ "$(cell WINM.SCR 23 0)" = 01 ]
+rc zorkscr 0
+check "V3 status line" sh -c "python3 '$top/tests/screen.py' ZORK.SCR 80 --row 0 | grep -q '^ West of House .*Score: 0  Moves: 1'"
+check "V3 status line reverse" [ "$(cell ZORK.SCR 0 5)" = 70 ]
+
+# monochrome adapter
+rc hwin 0
+check "hercules: reverse" [ "$(cell HWIN.SCR 0 0)" = 70 ]
+check "hercules: no colour" [ "$(cell HWIN.SCR 21 0)" = 07 ]
+check "hercules: italic underlined" [ "$(cell HWIN.SCR 23 0)" = 01 ]
+rc hzork 0
+check "hercules: V3 status line" sh -c "python3 '$top/tests/screen.py' HZORK.SCR 80 --row 0 | grep -q '^ West of House'"
+
+# save and restore
+rc save5 0
+has save5 "save result 1"
+has save5 "restored g0 11 stack 77"
+check "save5: Quetzal file" sh -c "head -c 12 T1.SAV | tail -c 4 | grep -q IFZS"
+check "save5: no temporary file" [ ! -f 'Z16SAVE.$$$' ]
+rc zsave 0
+check "zork1: restored inventory" sh -c "tr -d '\r' < $(out zsave) | sed -n '/^>inventory/,/^>/p' | grep -q leaflet"
+check "zork1: restored room" sh -c "tr -d '\r' < $(out zsave) | sed -n '/^>look/,\$p' | grep -q 'West of House'"
+rc zrestore 0
+check "zork1: restore in a new session" sh -c "tr -d '\r' < $(out zrestore) | sed -n '/^>inventory/,/^>/p' | grep -q leaflet"
+for s in zjunk zforeign; do
+    rc $s 0
+    has $s "[Restore failed:"
+    check "$s: game unchanged" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
+done
+has zforeign "different story"
+
+# complete games
+for name in $walks; do
+    rc "w_$name" 0
+    w="$top/tests/walkthroughs/$name.txt"
+    sed -n 's/^# expect: *//p' "$w" > expect.lst
+    while IFS= read -r phrase; do
+        has "w_$name" "$phrase"
+    done < expect.lst
+    grep 'z16: cache' "$(out "w_$name")" | sed "s/^/    $name: /"
+done
 
 # ------------------------------------------------------------------
 
