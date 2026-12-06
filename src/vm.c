@@ -28,7 +28,7 @@ static unsigned pc_page, pc_off, pc_gen;
 
 static zword op[8];             /* operands */
 static int nops;
-static zaddr op_pc;             /* address of the current instruction */
+static unsigned op_page, op_off; /* where the current instruction is */
 
 static zword interrupt_value;
 
@@ -47,6 +47,21 @@ void vm_set_pc(zaddr a)
 static zaddr cur_pc(void)
 {
     return ((zaddr)pc_page << PAGE_SHIFT) + pc_off;
+}
+
+/*
+ * PC += OFF - 2, as branches and jumps do.  Most land on the same
+ * cache page, which needs no 32-bit arithmetic and no cache lookup:
+ * the costliest part of a branch on an 8086.
+ */
+static void pc_jump(long off)
+{
+    long o = (long)pc_off + off - 2;
+
+    if (o >= 0 && o < (long)PAGE_SIZE)
+        pc_off = (unsigned)o;
+    else
+        vm_set_pc(cur_pc() + off - 2);
 }
 
 static zbyte fetch_slow(void)
@@ -173,7 +188,7 @@ static void branch(int cond)
     if (off == 0 || off == 1)
         do_return((zword)off);
     else
-        vm_set_pc(cur_pc() + off - 2);
+        pc_jump(off);
 }
 
 static void set_frame(void)
@@ -380,14 +395,14 @@ void vm_restart(void)
 
 zaddr vm_op_pc(void)
 {
-    return op_pc;
+    return ((zaddr)op_page << PAGE_SHIFT) + op_off;
 }
 
 /* ---- the opcodes ------------------------------------------------- */
 
 static void illegal(void)
 {
-    fatal_addr("illegal opcode", op_pc);
+    fatal_addr("illegal opcode", vm_op_pc());
 }
 
 static void print_inline(void)
@@ -443,7 +458,7 @@ static void op_2(zbyte o)
     case 1: {                                   /* je */
         int i, eq = 0;
         if (nops < 2)
-            fatal_addr("je needs two or more operands", op_pc);
+            fatal_addr("je needs two or more operands", vm_op_pc());
         for (i = 1; i < nops; i++)
             if (a == op[i])
                 eq = 1;
@@ -498,7 +513,7 @@ static void op_2(zbyte o)
     case 28:                                             /* throw */
         if (version < 5) illegal();
         if (b == 0 || b > nframes)
-            fatal_addr("throw to a frame that does not exist", op_pc);
+            fatal_addr("throw to a frame that does not exist", vm_op_pc());
         nframes = b;
         set_frame();
         do_return(a);
@@ -538,7 +553,7 @@ static void op_1(zbyte o)
     case 9: obj_remove(a); break;                        /* remove_obj */
     case 10: text_print(obj_name(a)); break;             /* print_obj */
     case 11: do_return(a); break;                        /* ret */
-    case 12: vm_set_pc(cur_pc() + (short)a - 2); break;  /* jump */
+    case 12: pc_jump((short)a); break;                   /* jump */
     case 13: text_print(unpack_string(a)); break;        /* print_paddr */
     case 14: store(var_peek((zbyte)a)); break;           /* load */
     case 15:
@@ -861,7 +876,8 @@ static void step(void)
 {
     zbyte o;
 
-    op_pc = cur_pc();
+    op_page = pc_page;          /* not cur_pc(): 32-bit work on an 8086 */
+    op_off = pc_off;
     o = FETCH();
     nops = 0;
     if (o < 0x80) {                             /* long: 2OP */
