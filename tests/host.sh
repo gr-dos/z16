@@ -285,6 +285,49 @@ has save-fail "Save failed"
 check "failed save keeps the old file" cmp -s Z1.SAV KEEP.SAV
 check "failed save leaves no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
 
+# Quetzal interoperability with frotz (dfrotz, its dumb interface):
+# saves cross both ways, V3 and V5, and play resumes where it was.
+# Skipped without dfrotz, unless Z16_INTEROP=1 (as in CI).
+dfrotz=${DFROTZ:-dfrotz}
+if command -v "$dfrotz" > /dev/null 2>&1; then
+    # frotz: -L loads a save at startup; its own saves get ".qzl"
+    frotz() { _n=$1; shift; timeout 60 "$dfrotz" -q -m -R "$work" "$@" > "$_n.out" 2> "$_n.err" < "$_n.in"; check "$_n: frotz exit status" [ $? = 0 ]; }
+
+    printf 'open mailbox\ntake leaflet\nnorth\nsave\nZQ.SAV\n' > zq.in
+    run zq-save 0 zq.in -s 1 zork1.z3
+    printf 'inventory\nlook\n' > fq-load.in
+    frotz fq-load -L ZQ.SAV zork1.z3
+    has fq-load "A leaflet"
+    has fq-load "north side of a white house"
+
+    printf 'open mailbox\ntake leaflet\nnorth\nsave\nfq\n' > fq-save.in
+    frotz fq-save -s 1 zork1.z3
+    check "frotz wrote a V3 save" [ -f fq.qzl ]
+    printf 'restore\nfq.qzl\ninventory\nlook\n' > zq-load.in
+    run zq-load 0 zq-load.in zork1.z3
+    has zq-load "A leaflet"
+    has zq-load "north side of a white house"
+
+    # Photopia: into the second scene, the red planet's ruins
+    pcmds() { grep -v '^#' "$top/tests/walkthroughs/photopia.txt" | head -n 8; }
+    { pcmds; printf 'save\nZP.SAV\n'; } > zp.in
+    run zp-save 0 zp.in -s 1 photopia.z5
+    printf 'look\n' > fp-load.in
+    frotz fp-load -L ZP.SAV photopia.z5
+    has fp-load "Among the ruins of the living quarters"
+
+    { pcmds; printf 'save\nfp\n'; } > fp-save.in
+    frotz fp-save -s 1 photopia.z5
+    check "frotz wrote a V5 save" [ -f fp.qzl ]
+    printf 'no\nk\nrestore\nfp.qzl\nlook\n' > zp-load.in
+    run zp-load 0 zp-load.in photopia.z5
+    has zp-load "Among the ruins of the living quarters"
+elif [ "${Z16_INTEROP:-0}" = 1 ]; then
+    not_ok "dfrotz not found (Z16_INTEROP=1)"
+else
+    echo "note: dfrotz not found, Quetzal interoperability not tested"
+fi
+
 # ------------------------------------------------------------------
 # memory: low conventional memory, cache sizes
 
