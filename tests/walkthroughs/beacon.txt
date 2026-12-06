@@ -1,0 +1,47 @@
+# Beacon (tests/inform/beacon.inf, Inform 6 standard library, V5):
+# complete game with wrong turns, undo and save/restore on the way.
+# seed: 1
+# expect: the lighthouse door is in the way.
+# expect: You have nothing to fill it with.
+# expect: [Previous turn undone.]
+# expect: You have nothing to light it with.
+# expect: a brass key
+# expect: Its reservoir is full of paraffin.
+# expect: *** You have won ***
+# expect: you scored 4 out of a possible 4
+north
+look under mat
+take key
+unlock door with key
+open door
+north
+up
+light lamp
+fill lamp
+down
+south
+east
+inventory
+take can
+put can on shelf
+undo
+inventory
+open crate
+take matches
+examine matches
+save
+BEACON.SAV
+west
+drop key
+restore
+BEACON.SAV
+inventory
+west
+north
+up
+examine lamp
+fill lamp
+examine lamp
+score
+light lamp
+quit
