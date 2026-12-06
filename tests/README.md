@@ -4,9 +4,9 @@
     make test         # tests/run.sh: z16.exe under DOSBox-X as an 8086
 
 Both fetch the fixtures first (`make fixtures`) and need `python3`.
-`host.sh` also checks that Quetzal saves cross both ways between z16
+Both suites also check that Quetzal saves cross both ways between z16
 and frotz (`dfrotz`, from the distribution's `frotz` package; `DFROTZ=`
-to choose another); it skips that without dfrotz unless
+to choose another); they skip that without dfrotz unless
 `Z16_INTEROP=1`, which CI sets. With `inform6` installed (Debian and
 Ubuntu: `inform6-compiler` and `inform6-library`), `make` builds the
 stories in `tests/inform` first and both suites play them; without it
@@ -22,6 +22,7 @@ the complete games in `run.sh`.
 | `run.sh` | The same areas checked on z16.exe in DOS, plus the Hercules adapter and DOS low-memory runs |
 | `zasm.py` | A small Z-code assembler (independently written for z16) |
 | `stories.py` | Builds the diagnostic and malformed stories with `zasm.py` |
+| `quetzal.py` | Lists a Quetzal file's chunks, converts CMem to UMem, and makes broken saves for the restore tests |
 | `screen.py` | Reads the `-S` screen dumps (character, attribute pairs) |
 | `eat.c` | `eat KB PROG`: runs PROG with only KB KiB of conventional memory free (built as `build/eat.exe`) |
 | `inform/selftest.inf` | Inform 6 without the library, built as V3 and V5: checks the arithmetic, objects, properties, arrays, calls, output streams and input the compiler generates |
@@ -78,3 +79,29 @@ ubuntu-latest packages), so unlike the fixtures they are not pinned by
 hash: the tests check their behaviour, not their bytes. Library 6.12
 no longer builds V3 games, so V3 Inform code is covered by `selftest`
 alone; PunyInform (the V3 library) is not packaged and not yet used.
+
+## Quetzal interoperability
+
+The reference interpreter is frotz's dumb interface, `dfrotz`, from the
+distribution package: frotz 2.55 (Debian `2.55+dfsg-3`) where these
+tests were written, 2.54 on CI's Ubuntu runner (`ci.yml` logs the
+version with `dpkg-query`). It is the distribution's build, not pinned
+to a source revision; the tests allow for the one difference met
+between the two (2.55 adds `.qzl` to the name typed for a save).
+
+| Story | z16 saves, frotz loads (`dfrotz -L`) | frotz saves, z16 restores |
+|---|---|---|
+| Zork I (V3) | the leaflet carried, the room | the same |
+| Photopia (V5) | the second scene's room | the same |
+| `nest3.z3`, `nest5.z5` | every frame, local and stack value | the same |
+
+`nest` (`stories.py`) saves three routines deep, with locals and values
+on every routine's evaluation stack; after the save, or a restore
+landing there, each routine prints its locals and stack as it returns,
+so the frames, the save's branch (V3) or stored result (V5: 1 after
+saving, 2 after a restore) and the play after it are all checked. Both
+interpreters write compressed memory (CMem); frotz has no option to
+write UMem, so `quetzal.py umem` turns z16's save into UMem for frotz
+to load, and z16 restores UMem too. `host.sh` runs all of this with the
+host build; `run.sh` runs the `nest` saves with z16.exe in DOS (frotz
+loading and writing its saves between the CGA and Hercules batches).

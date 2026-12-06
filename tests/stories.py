@@ -575,6 +575,86 @@ def aux5():
     return s
 
 
+def nest(v):
+    """A save three routines deep, for Quetzal interoperability (F8).
+    It restores first; if that fails, main (stack: 99) calls a(1000)
+    (locals 1000 222 -, stack 11 12), which calls b(333) (locals 333 444,
+    stack 21), which calls c (local 555, stack 31 32), which saves.
+    After the save, or a restore landing there, each frame prints its
+    locals and stack as it returns: the expected lines are
+      c R 555 32 31     (R: V5 save result, 1 saved, 2 restored)
+      b 333 444 7 21
+      a 1000 222 8 12 11
+      main 99"""
+    s = Story(v)
+    L = lambda n: ('l', n)
+    c = s.routine('c', nlocals=1)
+    b = s.routine('b', nlocals=2)
+    a = s.routine('a', nlocals=3)
+    m = s.routine('main')
+    ok, failed = Label(), Label()
+    if v == 3:
+        m.op('restore_v3', branch=Label('never'))
+        m.label(Label('never'))
+    else:
+        m.op('restore', store=G(1))
+    m.op('print', text='no restore')
+    m.op('new_line')
+    m.op('push', 99)
+    m.op('call_vs', a, 1000, store=G(2))
+    m.op('print', text='main ')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+
+    a.op('push', 11)
+    a.op('push', 12)
+    a.op('store', 2, 222)
+    a.op('call_vs', b, 333, store=L(3))
+    a.op('print', text='a ')
+    for x in (L(1), L(2), L(3), 'sp', 'sp'):
+        a.op('print_num', x)
+        a.op('print', text=' ')
+    a.op('new_line')
+    a.op('ret', 9)
+
+    b.op('store', 2, 444)
+    b.op('push', 21)
+    b.op('call_vs', c, store='sp')
+    b.op('print', text='b ')
+    for x in (L(1), L(2), 'sp', 'sp'):
+        b.op('print_num', x)
+        b.op('print', text=' ')
+    b.op('new_line')
+    b.op('ret', 8)
+
+    c.op('store', 1, 555)
+    c.op('push', 31)
+    c.op('push', 32)
+    if v == 3:
+        c.op('save_v3', branch=ok)
+        c.op('jump', failed)
+        c.label(ok)
+        c.op('print', text='c R ')
+    else:
+        c.op('save', store=G(3))
+        c.op('jz', G(3), branch=failed)
+        c.op('print', text='c ')
+        c.op('print_num', G(3))
+        c.op('print', text=' ')
+    for x in (L(1), 'sp', 'sp'):
+        c.op('print_num', x)
+        c.op('print', text=' ')
+    c.op('new_line')
+    c.op('ret', 7)
+    c.label(failed)
+    c.op('print', text='save failed')
+    c.op('new_line')
+    c.op('quit')
+    s.main = m
+    return s
+
+
 def set_length(data, n, v):
     """DATA cut to N bytes, with the header's file length saying so."""
     unit = 2 if v == 3 else 4
@@ -657,6 +737,8 @@ def main():
         'preload.z5': preload(),
         'undo5.z5': undo5(),
         'aux5.z5': aux5(),
+        'nest3.z3': nest(3),
+        'nest5.z5': nest(5),
     }
     for name, s in stories.items():
         fix_dangling(s)

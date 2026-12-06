@@ -456,6 +456,38 @@ if command -v "$dfrotz" > /dev/null 2>&1; then
     printf 'no\nk\nrestore\n%s\nlook\n' "$(fsave fp)" > zp-load.in
     run zp-load 0 zp-load.in photopia.z5
     has zp-load "Scattered around you are the remains"
+
+    # a save three routines deep (tests/stories.py nest): frames,
+    # locals, evaluation stacks and the save's branch (V3) or store (V5)
+    # all carried across, both ways, compressed (CMem, what both write)
+    # and uncompressed (UMem, which frotz cannot write: made by
+    # tests/quetzal.py from z16's save, loaded by frotz)
+    nest_ok() {   # NAME RESULT: the four lines the story prints
+        check "$1: frame c" grep -q "c $2 555 32 31" $1.out    # after a prompt
+        check "$1: frame b" grep -q '^b 333 444 7 21' $1.out
+        check "$1: frame a" grep -q '^a 1000 222 8 12 11' $1.out
+        check "$1: main" grep -q '^main 99' $1.out
+    }
+    for v in 3 5; do
+        st=nest$v.z$v
+        [ $v = 3 ] && r=R saved=R || r=2 saved=1
+        printf 'NONE\nZN%s.SAV\n' $v > zn$v.in
+        run zn$v-save 0 zn$v.in $st
+        nest_ok zn$v-save $saved
+        : > fn$v-load.in
+        frotz fn$v-load -L ZN$v.SAV $st
+        nest_ok fn$v-load $r
+        python3 "$top/tests/quetzal.py" umem $st ZN$v.SAV ZU$v.SAV
+        : > fu$v-load.in
+        frotz fu$v-load -L ZU$v.SAV $st
+        nest_ok fu$v-load $r
+        printf 'none\nfn%s\n' $v > fn$v-save.in
+        frotz fn$v-save $st
+        nest_ok fn$v-save $saved
+        printf '%s\n' "$(fsave fn$v)" > zn$v-load.in
+        run zn$v-load 0 zn$v-load.in $st
+        nest_ok zn$v-load $r
+    done
 elif [ "${Z16_INTEROP:-0}" = 1 ]; then
     not_ok "dfrotz not found (Z16_INTEROP=1)"
 else

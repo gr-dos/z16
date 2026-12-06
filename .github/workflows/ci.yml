@@ -42,7 +42,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}/z16-work
 
       - name: Test
-        run: Z16_INFORM=1 make test
+        run: Z16_INTEROP=1 Z16_INFORM=1 make test
         env:
           TMPDIR: ${{ runner.temp }}/z16-work
 

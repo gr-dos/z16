@@ -242,6 +242,29 @@ for sc in $photopia_scenes; do
     step "hp$k" z16 -s 1 -k p$k.key -S hp$k.scr photopia.z5
 done
 
+# Quetzal interoperability of the DOS build with frotz (dfrotz), when
+# it is there: z16 saves three routines deep (tests/stories.py nest) in
+# the CGA batch, frotz loads those saves and writes its own between the
+# batches, and z16 restores frotz's in the Hercules batch
+dfrotz=${DFROTZ:-dfrotz}
+command -v "$dfrotz" > /dev/null 2>&1 && interop=1 || interop=0
+if [ $interop = 0 ] && [ "${Z16_INTEROP:-0}" = 1 ]; then
+    echo "dfrotz not found (Z16_INTEROP=1)" >&2
+    exit 2
+fi
+if [ $interop = 1 ]; then
+    batch=cga.bat
+    for v in 3 5; do
+        printf 'NONE\r\nDN%s.SAV\r\n' $v > dn$v.in
+        printf 'FN%s.SAV\r\n' $v > dl$v.in
+        step "dn${v}_save" z16 nest$v.z$v "<dn$v.in"
+    done
+    batch=herc.bat
+    for v in 3 5; do
+        step "dn${v}_load" z16 nest$v.z$v "<dl$v.in"
+    done
+fi
+
 # broken save files (tests/quetzal.py), made from the CGA batch's
 # Z1.SAV between the batches: each refused, the game as it was; and the
 # same save with an extra chunk, and uncompressed (UMem), restored
@@ -264,6 +287,17 @@ dosbox() {
 }
 
 dosbox cga cga.bat
+if [ $interop = 1 ]; then
+    for v in 3 5; do
+        timeout 60 "$dfrotz" -q -m -R "$work" -L DN$v.SAV nest$v.z$v \
+            < /dev/null > fl$v.out 2>&1
+        # frotz 2.55 adds .qzl to the name typed, 2.54 does not
+        printf 'none\nfn%s.sav\n' $v | timeout 60 "$dfrotz" -q -m -R "$work" \
+            nest$v.z$v > fs$v.out 2>&1
+        f=$(ls fn$v.sav.qzl fn$v.sav 2>/dev/null | head -1)
+        [ -n "$f" ] && mv "$f" FN$v.SAV
+    done
+fi
 qn=0
 for k in $qkinds; do
     qn=$((qn + 1))
@@ -485,6 +519,21 @@ for s in zjunk zforeign; do
     check "$s: game unchanged" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
 done
 has zforeign "different story"
+if [ $interop = 1 ]; then
+    for v in 3 5; do
+        [ $v = 3 ] && r=R saved=R || r=2 saved=1
+        for f in "dn${v}_save:$(out dn${v}_save):$saved" "frotz -L, V$v:fl$v.out:$r" \
+                 "frotz save, V$v:fs$v.out:$saved" "dn${v}_load:$(out dn${v}_load):$r"; do
+            n=${f%%:*}; rest=${f#*:}; o=${rest%%:*}; res=${rest#*:}
+            check "$n: frames" sh -c "tr -d '\r' < '$o' | grep -q 'c $res 555 32 31' &&
+                tr -d '\r' < '$o' | grep -q '^b 333 444 7 21' &&
+                tr -d '\r' < '$o' | grep -q '^a 1000 222 8 12 11' &&
+                tr -d '\r' < '$o' | grep -q '^main 99'"
+        done
+        rc dn${v}_save 0
+        rc dn${v}_load 0
+    done
+fi
 for k in $qkinds umem; do
     q=q_$(echo $k | tr - _)
     rc $q 0
