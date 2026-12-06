@@ -1,0 +1,61 @@
+#!/bin/sh
+#
+# Fetch the third-party story files the tests play into DIR (default
+# build/fixtures), each checked against the SHA-256 pinned below.  None
+# of them is committed to this repository; see tests/README.md for
+# their licences and provenance.
+#
+#   zork1.z3, zork2.z3, zork3.z3  MIT (Microsoft, 2025): COMPILED/ in
+#       historicalsource/zorkN at the pinned commit, with its LICENSE
+#   photopia.z5  Adam Cadre's Photopia (release 1 / 120416, "1.30"),
+#       from the IF Archive; freeware, not redistributed here
+#   czech.z5     CZECH 0.8, Copyright (C) 2003 Amir Karger, free to use
+#       and distribute with its notice (README.txt in the zip)
+#   praxix.z5    Praxix by Zarf and Dannii, public domain
+#
+# usage: scripts/fetch-fixtures [DIR]
+#
+# Z16_FIXTURE_MIRROR, if set, is a base URL (or file:// path) that holds
+# every file under its own name, used instead of the sources below.
+
+set -eu
+
+dir=${1:-build/fixtures}
+mkdir -p "$dir"
+
+ifarchive=https://ifarchive.org/if-archive
+raw=https://raw.githubusercontent.com/historicalsource
+
+# name  sha256  url
+fixtures="
+zork1.z3 37084966477dff679282de42974b2077156b1bd68fad92a65d4ea94d8eb64d79 $raw/zork1/97b7b3d68c075dd9af7da499c3e9690ada3471fd/COMPILED/zork1.z3
+zork1.LICENSE 98a96c38494df4963951e32b81ec4effebe4c8a812ab8d9e7d185d59e86fe2fc $raw/zork1/97b7b3d68c075dd9af7da499c3e9690ada3471fd/LICENSE
+zork2.z3 3ae7d5558943e9721f3e4b273c8a7faec1a03a604e1ae4ee1cde472c21cb24ac $raw/zork2/3da9661098809788a99cef00f00c865c6c204f96/COMPILED/zork2.z3
+zork2.LICENSE 98a96c38494df4963951e32b81ec4effebe4c8a812ab8d9e7d185d59e86fe2fc $raw/zork2/3da9661098809788a99cef00f00c865c6c204f96/LICENSE
+zork3.z3 b637a242865d059890184164ce8dec28554cc80901dcbf26c740b2d1ed0d4eb8 $raw/zork3/3ec9ed412b5f3cafe65d83c727d07db1fe4a86a8/COMPILED/zork3.z3
+zork3.LICENSE 98a96c38494df4963951e32b81ec4effebe4c8a812ab8d9e7d185d59e86fe2fc $raw/zork3/3ec9ed412b5f3cafe65d83c727d07db1fe4a86a8/LICENSE
+photopia.z5 ba14a14dfdede4b7ad97846c13ca0ea07048334ac767649d9aa84add7fae20a5 $ifarchive/games/zcode/photopia.z5
+czech_0_8.zip d0795723e98563050575c4d3c08fdd29ade2543e132d8190255763e3bf6fef6a $ifarchive/infocom/interpreters/tools/czech_0_8.zip
+praxix.zip c654d656fb426ae1b386e5ab9c44cc5062eade4a8c3bce69c9e61191221501ad $ifarchive/infocom/interpreters/tools/praxix.zip
+"
+
+echo "$fixtures" | while read -r name sha url; do
+  [ -n "$name" ] || continue
+  out="$dir/$name"
+  if echo "$sha  $out" | sha256sum -c --status >/dev/null 2>&1; then
+    continue
+  fi
+  [ -n "${Z16_FIXTURE_MIRROR:-}" ] && url="$Z16_FIXTURE_MIRROR/$name"
+  rm -f "$out" "$out.tmp"
+  curl -fsSL --retry 3 -o "$out.tmp" "$url"
+  echo "$sha  $out.tmp" | sha256sum -c --quiet
+  mv "$out.tmp" "$out"
+done
+
+# The stories inside the zips, and their notices.
+for z in czech_0_8:czech.z5:README.txt praxix:praxix.z5:praxix.inf; do
+  zip=${z%%:*}; rest=${z#*:}; story=${rest%%:*}; notice=${rest#*:}
+  if [ ! -f "$dir/$story" ] || [ "$dir/$zip.zip" -nt "$dir/$story" ]; then
+    unzip -o -q -DD "$dir/$zip.zip" "$story" "$notice" -d "$dir"
+  fi
+done
