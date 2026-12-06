@@ -1,0 +1,224 @@
+# Zork III (release 25 / 860811) complete walkthrough for z16 tests
+# seed: 2
+# expect: completed your quest in ZORK
+# score: 7
+take lamp
+turn on lamp
+south
+south
+south
+south
+turn off lamp
+drop lamp
+jump in lake
+down
+take object
+take object
+up
+west
+south
+take torch
+read indicator
+read indicator
+read indicator
+read indicator
+rub table
+take repellent
+read repellent
+read indicator
+read indicator
+read indicator
+read indicator
+rub table
+drop torch
+look
+look
+north
+spray repellent on me
+jump in lake
+south
+south
+south
+east
+take key
+move cover
+down
+north
+north
+north
+take torch
+west
+west
+west
+take bread
+down
+wait
+wait
+wait
+tie rope to chest
+wait
+wait
+wait
+wait
+wait
+take rope
+wait
+southwest
+east
+attack figure with sword
+attack figure with sword
+attack figure with sword
+attack figure with sword
+attack figure with sword
+attack figure with sword
+take hood
+take cloak
+east
+east
+east
+east
+south
+south
+east
+north
+push gold machine south
+open stone door
+push gold machine east
+drop all
+get in machine
+set dial to 776
+push button
+take ring
+wait
+wait
+wait
+wait
+wait
+open door
+west
+open wooden door
+north
+put ring under seat
+get in gold machine
+set dial to 948
+push button
+look under seat
+get out
+open wooden door
+south
+open stone door
+east
+take all
+west
+south
+d
+push east wall
+s
+s
+se
+push south wall
+n
+ne
+push south wall
+take book
+push south wall
+e
+ne
+push west wall
+sw
+nw
+ne
+push south wall
+sw
+push east wall
+ne
+push south wall
+nw
+n
+n
+n
+push east wall
+sw
+s
+se
+ne
+n
+push west wall
+nw
+push south wall
+again
+w
+nw
+nw
+push south wall
+se
+se
+se
+ne
+push west wall
+again
+sw
+push north wall
+again
+again
+nw
+up
+north
+west
+north
+north
+west
+west
+north
+east
+northeast
+southeast
+northwest
+southeast
+northwest
+wake man
+give bread to man
+open door
+north
+north
+drop sword
+south
+push button
+north
+north
+north
+raise short pole
+push red panel
+push red panel
+lower short pole
+wait
+wait
+push mahogany panel
+push mahogany panel
+push mahogany panel
+raise short pole
+push red panel
+push red panel
+push red panel
+push red panel
+lower short pole
+push pine panel
+north
+knock on door
+north
+west
+north
+north
+turn dial to 4
+push button
+south
+open door
+tell master "go north"
+south
+tell master "turn dial to 1"
+tell master "push button"
+unlock bronze door with key
+open bronze door
+south
+quit
+y

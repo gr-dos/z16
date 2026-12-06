@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # make fetches the pinned libc16 release (scripts/fetch-libc16) and
+      # the Open Watcom snapshot it names; the snapshot is cached per pin.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/tools
+          key: libc16-tools-ubuntu-24.04-${{ hashFiles('scripts/fetch-libc16') }}
+
+      # Test stories, pinned by SHA-256 in scripts/fetch-fixtures.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fixtures
+          key: fixtures-${{ hashFiles('scripts/fetch-fixtures') }}
+
+      - name: Install DOSBox-X, frotz and Inform 6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosbox-x frotz inform6-compiler inform6-library
+          dpkg-query -W dosbox-x frotz inform6-compiler inform6-library
+
+      - name: Build
+        run: make
+
+      - name: Work directory for the tests
+        run: mkdir -p "$RUNNER_TEMP/z16-work"
+
+      - name: Host VM tests
+        run: Z16_INTEROP=1 Z16_INFORM=1 make test-host
+        env:
+          TMPDIR: ${{ runner.temp }}/z16-work
+
+      - name: Test
+        run: Z16_INTEROP=1 Z16_INFORM=1 make test
+        env:
+          TMPDIR: ${{ runner.temp }}/z16-work
+
+      - name: Keep the test work directories of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-work
+          path: ${{ runner.temp }}/z16-work
+          if-no-files-found: ignore

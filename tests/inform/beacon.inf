@@ -1,0 +1,151 @@
+! Beacon: a small game for z16's tests, built with the Inform 6
+! standard library (V5). Light the lighthouse lamp before the ship
+! reaches the rocks. Part of z16; MIT licence (see LICENSE).
+
+Constant Story "BEACON";
+Constant Headline "^A z16 test story^";
+Constant MAX_SCORE 4;
+Constant OBJECT_SCORE 1;
+Release 1;
+Serial "261206";
+
+Include "Parser";
+Include "VerbLib";
+
+Global ship_turns = 0;
+
+! --------------------------------------------------------------------
+
+Object Shore "Shore"
+  with description
+        "Wet shingle runs down to a grey sea. A white lighthouse stands
+         to the north, its door facing you. A path leads east to a shed.",
+       n_to LighthouseDoor, e_to Shed,
+       in_to LighthouseDoor,
+  has  light;
+
+Object -> Mat "doormat"
+  with name 'door' 'mat' 'doormat',
+       describe "^A doormat lies before the door.",
+       before [;
+         LookUnder, Take, Push, Pull:
+           if (Key in nothing) {
+             move Key to Shore;
+             "Under the mat is a brass key.";
+           }
+       ],
+  has  scenery;
+
+Object LighthouseDoor "lighthouse door"
+  with name 'lighthouse' 'door',
+       description "A heavy door, painted white.",
+       found_in Shore Base,
+       door_to [;
+         if (location == Shore) return Base;
+         return Shore;
+       ],
+       door_dir [;
+         if (location == Shore) return n_to;
+         return s_to;
+       ],
+       with_key Key,
+       after [;
+         Unlock: score = score + 1;
+       ],
+  has  door openable lockable locked static;
+
+Object Key "brass key"
+  with name 'brass' 'key',
+       description "A small brass key, green at the edges.";
+
+Object Shed "Shed"
+  with description
+        "A cramped shed smelling of paraffin. The only way out is west.",
+       w_to Shore, out_to Shore,
+  has  light;
+
+Object -> Shelf "shelf"
+  with name 'shelf',
+       description "A rough plank shelf.",
+  has  supporter scenery;
+
+Object -> -> Can "oil can"
+  with name 'oil' 'can' 'paraffin',
+       description "A dented can, heavy with paraffin.";
+
+Object -> Crate "crate"
+  with name 'crate' 'box',
+       description "A wooden crate with a hinged lid.",
+  has  container openable ~open static;
+
+Object -> -> Matches "box of matches"
+  with name 'box' 'of' 'matches' 'match',
+       description "A box of matches. Plenty left.",
+  has  scored;
+
+Object Base "Base of the Lighthouse"
+  with description
+        "A spiral stair climbs into the gloom above. The door is south.",
+       s_to LighthouseDoor, out_to LighthouseDoor,
+       u_to Lamp_Room,
+  has  light;
+
+Object Lamp_Room "Lamp Room"
+  with description [;
+         print "Glass on every side, and beyond it the dark sea. ";
+         if (Lamp has on) "The lamp blazes.";
+         "In the middle stands the great lamp, cold.";
+       ],
+       d_to Base,
+  has  light;
+
+Object -> Lamp "great lamp"
+  with name 'great' 'lamp' 'wick' 'reservoir',
+       full 0,
+       description [;
+         if (self has on) "It throws a beam far out across the water.";
+         if (self.full) "Its reservoir is full of paraffin.";
+         "Its reservoir is dry.";
+       ],
+       before [;
+         Fill, Insert:
+           if (Can notin player) "You have nothing to fill it with.";
+           if (self.full) "It is already full.";
+           self.full = 1;
+           score = score + 1;
+           "You pour the paraffin into the reservoir.";
+         SwitchOn, Burn:
+           if (self has on) "It is already lit.";
+           if (Matches notin player) "You have nothing to light it with.";
+           if (self.full == 0) "The wick is dry: it will not catch.";
+           give self on;
+           score = score + 1;
+           deadflag = 2;
+           "You strike a match and the wick catches. The beam swings out
+            over the rocks just as the ship's lights come round the point,
+            and the ship turns safely away.";
+       ],
+  has  static switchable;
+
+! --------------------------------------------------------------------
+
+[ ShipDaemon;
+  ship_turns++;
+  if (ship_turns == 60) {
+    deadflag = 1;
+    "^Out in the dark a ship strikes the rocks.";
+  }
+];
+
+Object Ship "ship"
+  with daemon ShipDaemon;
+
+[ Initialise;
+  location = Shore;
+  StartDaemon(Ship);
+  "^Night is falling, and the lighthouse is dark.^";
+];
+
+[ DeathMessage; print "The ship is lost"; ];
+
+Include "Grammar";

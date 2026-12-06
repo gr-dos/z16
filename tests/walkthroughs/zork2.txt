@@ -1,0 +1,326 @@
+# Zork II (release 63 / 860811) complete walkthrough for z16 tests
+# seed: 1
+# expect: you have conquered the Wizard of Frobozz
+# score: 400
+take all
+s
+s
+s
+sw
+s
+light lamp
+se
+enter gazebo
+take all
+look
+exit
+n
+ne
+fill teapot
+s
+sw
+sw
+n
+n
+n
+u
+open lid
+put mat under door
+put opener in keyhole
+take opener
+pull mat
+take key
+unlock door with key
+open door
+n
+take sphere
+drop key
+drop opener
+s
+d
+w
+n
+hit dragon with sword
+s
+hit dragon with sword
+s
+hit dragon with sword
+w
+drop sword
+e
+n
+n
+n
+open chest
+open chest
+take dragon
+s
+e
+wait
+e
+wait
+d
+wait
+s
+e
+e
+wait
+n
+n
+enter gazebo
+wait
+wait
+i
+score
+s
+s
+w
+sw
+take string
+ne
+se
+ne
+se
+ne
+se
+se
+se
+answer "a well"
+e
+e
+drop rose
+drop dragon
+drop string
+drop newspaper
+drop matchbook
+get in bucket
+pour water in bucket
+get out of bucket
+e
+drop teapot
+take red cake, blue cake and green cake
+eat green cake
+e
+throw red cake in pool
+take candy
+w
+eat blue cake
+nw
+robot, go east
+e
+robot, push triangular button
+robot, go south
+s
+take sphere
+robot, lift cage
+take sphere
+n
+w
+se
+w
+se
+take teapot
+w
+get in bucket
+fill teapot
+get out of bucket
+drop teapot
+drop red sphere
+drop blue sphere
+drop candy
+drop gold key
+take matchbook, newspaper and string
+w
+w
+nw
+open box
+n
+take brick
+s
+nw
+w
+w
+take ruby
+s
+put string in brick
+get in basket
+open receptacle
+put newspaper in receptacle
+light match
+light newspaper with match
+wait
+wait
+w
+tie wire to hook
+get out of basket
+take coin
+s
+open purple book
+take stamp
+n
+get in basket
+untie wire
+wait
+wait
+wait
+w
+tie wire to hook
+get out of basket
+s
+put brick in hole
+light match
+light string with match
+n
+s
+take crown
+n
+get in basket
+untie wire
+close receptacle
+wait
+wait
+wait
+wait
+wait
+get out of basket
+take crown
+n
+e
+e
+se
+drop crown
+drop stamp
+drop zorkmid
+drop ruby
+nw
+n
+n
+w
+w
+ne
+e
+s
+take portrait
+n
+drop portrait
+drop matchbook
+enter curtain
+enter south wall
+enter curtain
+take bills
+enter north wall
+drop bills
+e
+e
+take bills and portrait
+enter curtain
+s
+drop bills
+ne
+e
+take portrait
+e
+e
+enter curtain
+s
+take bills
+score
+e
+e
+s
+s
+se
+drop bills
+s
+s
+d
+sw
+take club
+se
+ne
+nw
+sw
+s
+u
+n
+n
+se
+e
+take necklace
+e
+take red sphere, blue sphere, candy, gold key and dragon
+w
+w
+nw
+sw
+sw
+i
+give candy to lizard
+unlock door with gold key
+open door
+s
+w
+put blue sphere on sapphire stand
+put red sphere on ruby stand
+w
+throw club at aquarium
+take sphere
+e
+put white sphere on diamond stand
+take black sphere
+s
+put black sphere on pentagram
+give portrait to demon
+give necklace to demon
+give gold key to demon
+n
+e
+n
+n
+ne
+take violin
+take bills, ruby, zorkmid, stamp and crown
+se
+e
+e
+take dragon
+w
+w
+nw
+sw
+sw
+s
+w
+s
+give violin to demon
+give bills to demon
+give ruby to demon
+give zorkmid to demon
+give stamp to demon
+give crown to demon
+give dragon to demon
+demon, give me the wand
+take wand
+score
+n
+e
+n
+n
+ne
+s
+wave wand at menhir
+say "float"
+sw
+take collar
+ne
+s
+d
+d
+put collar on dog
+e
+open door
+s
+turn off lamp
+open secret door
+s
+quit
