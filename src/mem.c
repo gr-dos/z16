@@ -36,8 +36,9 @@ static short slot_page[MAX_PAGES];      /* -1: empty */
 static unsigned slot_stamp[MAX_PAGES];
 static unsigned stamp;
 
-void FAR *undo_block;           /* save.c: undo state, or NULL */
-unsigned long undo_bytes;
+void FAR *undo_block;           /* save.c: undo states, or NULL */
+unsigned undo_slots;            /* how many */
+unsigned undo_paras;            /* paragraphs in each */
 
 #define MIN_SLOTS 8             /* 4 KiB: below this the game crawls */
 
@@ -74,7 +75,8 @@ static int read_dynamic(unsigned long count)
     return 0;
 }
 
-int mem_open(const char *path, unsigned cache_kb, int want_undo, char *err)
+int mem_open(const char *path, unsigned cache_kb, unsigned undo_levels,
+             char *err)
 {
     zbyte h[64];
     long flen;
@@ -190,9 +192,14 @@ int mem_open(const char *path, unsigned cache_kb, int want_undo, char *err)
     nslots = want;
     mem_stats.slots = nslots;
 
-    if (want_undo) {
-        undo_bytes = (unsigned long)dyn_size + sizeof zstack + sizeof frames;
-        undo_block = os_faralloc(undo_bytes);
+    /* Undo: as many of the levels asked for as memory allows. */
+    undo_paras = (unsigned)(((unsigned long)dyn_size + 15) >> 4)
+                 + (unsigned)((sizeof zstack + 15) >> 4)
+                 + (unsigned)((sizeof frames + 15) >> 4);
+    for (undo_slots = undo_levels; undo_slots > 0; undo_slots--) {
+        undo_block = os_faralloc((unsigned long)undo_paras * 16 * undo_slots);
+        if (undo_block)
+            break;
     }
     return 0;
 }

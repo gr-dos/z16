@@ -489,49 +489,61 @@ int restore_game(zaddr *resume)
 
 /* ---- undo -------------------------------------------------------- */
 
-static int undo_valid;
-static unsigned undo_sp, undo_nframes;
-static zaddr undo_pc;
+/* A ring of undo_slots states; restoring takes the newest. */
+struct undo_state {
+    unsigned sp, nframes;
+    zaddr pc;
+};
+#define MAX_UNDO 8
+static struct undo_state undo_state[MAX_UNDO];
+static unsigned undo_next, undo_count;
 
-static void FAR *undo_part(int which)
+static void FAR *undo_part(unsigned slot, int which)
 {
-    unsigned p = (unsigned)(((unsigned long)dyn_size + 15) >> 4);
+    unsigned p = slot * undo_paras;
 
-    if (which == 0)
-        return undo_block;
-    if (which == 1)
-        return os_farseg(undo_block, p);
-    return os_farseg(undo_block, p + (unsigned)((sizeof zstack + 15) >> 4));
+    if (which >= 1)
+        p += (unsigned)(((unsigned long)dyn_size + 15) >> 4);
+    if (which >= 2)
+        p += (unsigned)((sizeof zstack + 15) >> 4);
+    return os_farseg(undo_block, p);
 }
 
 int save_undo(zaddr resume)
 {
-    os_farcopy(undo_part(0), dyn, dyn_size);
-    os_farcopy(undo_part(1), (void FAR *)zstack, sizeof zstack);
-    os_farcopy(undo_part(2), (void FAR *)frames, sizeof frames);
-    undo_sp = sp;
-    undo_nframes = nframes;
-    undo_pc = resume;
-    undo_valid = 1;
+    unsigned s = undo_next;
+
+    os_farcopy(undo_part(s, 0), dyn, dyn_size);
+    os_farcopy(undo_part(s, 1), (void FAR *)zstack, sizeof zstack);
+    os_farcopy(undo_part(s, 2), (void FAR *)frames, sizeof frames);
+    undo_state[s].sp = sp;
+    undo_state[s].nframes = nframes;
+    undo_state[s].pc = resume;
+    undo_next = (s + 1) % undo_slots;
+    if (undo_count < undo_slots)
+        undo_count++;
     return 1;
 }
 
 int restore_undo(zaddr *resume)
 {
     zbyte keep;
+    unsigned s;
 
-    if (!undo_valid)
+    if (undo_count == 0)
         return 0;
+    s = (undo_next + undo_slots - 1) % undo_slots;
     keep = DB(H_FLAGS2 + 1) & 0x03;
-    os_farcopy(dyn, undo_part(0), dyn_size);
-    os_farcopy((void FAR *)zstack, undo_part(1), sizeof zstack);
-    os_farcopy((void FAR *)frames, undo_part(2), sizeof frames);
+    os_farcopy(dyn, undo_part(s, 0), dyn_size);
+    os_farcopy((void FAR *)zstack, undo_part(s, 1), sizeof zstack);
+    os_farcopy((void FAR *)frames, undo_part(s, 2), sizeof frames);
     DB(H_FLAGS2 + 1) = (zbyte)((DB(H_FLAGS2 + 1) & ~0x03) | keep);
     vm_header();
-    sp = undo_sp;
-    nframes = undo_nframes;
-    *resume = undo_pc;
-    undo_valid = 0;             /* one level: a second undo fails */
+    sp = undo_state[s].sp;
+    nframes = undo_state[s].nframes;
+    *resume = undo_state[s].pc;
+    undo_next = s;              /* each state is restored once */
+    undo_count--;
     return 1;
 }
 

@@ -49,7 +49,7 @@ static void usage(void)
         "              standard input (the default when input is redirected)\n"
         "  -w COLS     stream mode line width (default 80, 0 for no wrapping)\n"
         "  -s SEED     fixed random number seed (repeatable games)\n"
-        "  -u          no undo (saves memory)\n"
+        "  -u LEVELS   levels of undo, 0 to 8 (default 1; 0 saves memory)\n"
         "  -k FILE     keystrokes from FILE first; the game ends after them\n"
         "  -S FILE     write the screen (character, attribute) to FILE at exit\n"
         "  -v          report cache statistics at exit\n"
@@ -167,7 +167,8 @@ int main(int argc, char **argv)
     struct scr_opts so;
     const char *story = 0;
     unsigned long cache_kb = DEFAULT_CACHE_KB, v;
-    int undo = 1, i, r;
+    unsigned long undo = 1;
+    int i, r;
     char err[100];
 
     memset(&so, 0, sizeof so);
@@ -189,18 +190,19 @@ int main(int argc, char **argv)
             so.force_mono = 1;
         } else if (strcmp(a, "-d") == 0) {
             so.stream = 1;
-        } else if (strcmp(a, "-u") == 0) {
-            undo = 0;
         } else if (strcmp(a, "-v") == 0) {
             stats = 1;
         } else if (strcmp(a, "-c") == 0 || strcmp(a, "-w") == 0 ||
-                   strcmp(a, "-s") == 0) {
-            if (!arg || !number(arg, &v) || v > 65535UL) {
+                   strcmp(a, "-s") == 0 || strcmp(a, "-u") == 0) {
+            if (!arg || !number(arg, &v) || v > 65535UL ||
+                (a[1] == 'u' && v > 8) || (a[1] == 'w' && v > 132)) {
                 bad_arg("invalid number for option", a);
                 return EXIT_USAGE;
             }
             if (a[1] == 'c')
                 cache_kb = v;
+            else if (a[1] == 'u')
+                undo = v;
             else if (a[1] == 'w')
                 so.width = (int)v;
             else {
@@ -237,7 +239,7 @@ int main(int argc, char **argv)
         so.stream = 0;
     set_base(story);
 
-    if (mem_open(story, (unsigned)cache_kb, undo, err) != 0) {
+    if (mem_open(story, (unsigned)cache_kb, (unsigned)undo, err) != 0) {
         os_err("z16: ");
         os_err(err);
         os_err("\n");

@@ -75,7 +75,7 @@ struct mem_stats {
 extern struct mem_stats mem_stats;
 
 /* Opens and checks STORY; on failure writes a message to ERR. */
-int  mem_open(const char *path, unsigned cache_kb, int want_undo,
+int  mem_open(const char *path, unsigned cache_kb, unsigned undo_levels,
               char *err);
 void mem_close(void);
 /* The page holding address PAGE << PAGE_SHIFT; fatal past the story. */
@@ -99,7 +99,8 @@ void wb(zword a, zbyte v);      /* checked writes to dynamic memory */
 void ww(zword a, zword v);
 
 extern void FAR *undo_block;    /* allocated by mem_open, or NULL */
-extern unsigned long undo_bytes;
+extern unsigned undo_slots;     /* levels of undo it holds */
+extern unsigned undo_paras;     /* paragraphs per level */
 
 /* ---- VM (vm.c) --------------------------------------------------- */
 
