@@ -183,10 +183,15 @@ The cache size hardly matters on DOSBox-X's fast emulated disk:
 
 On a floppy disk each miss costs far more, which is why the default
 cache holds all of a typical V3 game. Whole walkthroughs on the default
-cache: Photopia 679,260 hits and 432 misses, Zork I 234,328 and 136,
-Zork II 215,383 and 154, Zork III 137,701 and 137 (hits count page
-lookups that leave the current page; reads within a page are not
-counted).
+cache (hits count cache lookups: jumps to another page, and data reads
+outside dynamic memory):
+
+| Game | Hits | Misses |
+|---|---|---|
+| Photopia | 185,437 | 408 |
+| Zork I | 66,313 | 135 |
+| Zork II | 62,396 | 149 |
+| Zork III | 42,614 | 136 |
 
 ## Building
 
@@ -251,9 +256,9 @@ none of which is committed here.
 - Timed input reads the BIOS tick count, which restarts at midnight; a
   timeout that spans midnight ends early.
 - The Zork story files in the tests are the compiled artifacts from
-  Microsoft's MIT-licensed repositories; building them from the ZIL
-  sources with a pinned ZILF, and Inform 6 / PunyInform-compiled
-  fixtures, are still to be added.
+  Microsoft's MIT-licensed repositories, not rebuilt from the ZIL
+  sources with ZILF. Inform 6 code is tested with our own stories
+  (`tests/inform`, V3 and V5); PunyInform games are not yet.
 - **Hardware validation** is planned for 0.02; every result in 0.01 is
   from DOSBox-X configured as an 8086 (`cputype=8086`), CGA and Hercules:
 

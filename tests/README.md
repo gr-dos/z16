@@ -7,7 +7,10 @@ Both fetch the fixtures first (`make fixtures`) and need `python3`.
 `host.sh` also checks that Quetzal saves cross both ways between z16
 and frotz (`dfrotz`, from the distribution's `frotz` package; `DFROTZ=`
 to choose another); it skips that without dfrotz unless
-`Z16_INTEROP=1`, which CI sets.
+`Z16_INTEROP=1`, which CI sets. With `inform6` installed (Debian and
+Ubuntu: `inform6-compiler` and `inform6-library`), `make` builds the
+stories in `tests/inform` first and both suites play them; without it
+they are skipped with a note, unless `Z16_INFORM=1` (CI).
 `make test` also needs `dosbox-x`; it runs z16.exe on an emulated 8086
 (`cputype=8086`), as a CGA machine and as a Hercules (monochrome)
 machine. `KEEP=1` keeps a suite's work directory; `Z16_WALK=0` skips
@@ -21,6 +24,8 @@ the complete games in `run.sh`.
 | `stories.py` | Builds the diagnostic and malformed stories with `zasm.py` |
 | `screen.py` | Reads the `-S` screen dumps (character, attribute pairs) |
 | `eat.c` | `eat KB PROG`: runs PROG with only KB KiB of conventional memory free (built as `build/eat.exe`) |
+| `inform/selftest.inf` | Inform 6 without the library, built as V3 and V5: checks the arithmetic, objects, properties, arrays, calls, output streams and input the compiler generates |
+| `inform/beacon.inf` | A small game on the Inform 6 standard library (V5), played to its end by `walkthroughs/beacon.txt` |
 | `walkthroughs/*.txt` | Complete games: commands, with `# seed:` and `# expect:` lines |
 
 ## Walkthroughs
@@ -39,6 +44,7 @@ changes the later random events, so a file and its seed go together.
 | Zork II | 63 / 860811 | 1 | 322 | 400 of 400 points, the Wizard's domain |
 | Zork III | 25 / 860811 | 2 | 220 | 7 of 7, the Dungeon Master |
 | Photopia | 1 / 120416 | 1 | 142 | every scene, to the nursery and the closing card |
+| Beacon | 1 / 261206 | 1 | 36 | 4 of 4, with undo and save/restore on the way |
 
 In stream mode each "press a key" pause (`read_char`) reads a line;
 Photopia's walkthrough answers them with lines holding `k`, and the
@@ -64,5 +70,11 @@ ZILF for these tests (see the README, "Limitations and outstanding
 work"). The walkthroughs contain no game text beyond the short
 `# expect:` phrases.
 
-The diagnostic stories (`stories.py`) and everything else in this
-directory are part of z16 and MIT-licensed.
+The diagnostic stories (`stories.py`), the Inform 6 sources in
+`inform/` and everything else in this directory are part of z16 and
+MIT-licensed. The Inform 6 stories are built with the distribution's
+Inform 6 (6.42 and library 6.12.6 on Ubuntu 26.04; CI uses whatever
+ubuntu-latest packages), so unlike the fixtures they are not pinned by
+hash: the tests check their behaviour, not their bytes. Library 6.12
+no longer builds V3 games, so V3 Inform code is covered by `selftest`
+alone; PunyInform (the V3 library) is not packaged and not yet used.
