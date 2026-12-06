@@ -27,6 +27,16 @@ export LC_ALL
 cd "$work" || exit 2
 python3 "$top/tests/stories.py" "$work" || exit 2
 cp "$fx"/*.z3 "$fx"/*.z5 .
+# stories compiled with Inform 6 (make inform), when inform6 was found
+inform=${Z16_INFORM_DIR:-$top/build/inform}
+if [ -f "$inform/selftest.z3" ]; then
+    cp "$inform"/*.z3 "$inform"/*.z5 .
+elif [ "${Z16_INFORM:-0}" = 1 ]; then
+    echo "Inform 6 stories missing (Z16_INFORM=1): run make inform" >&2
+    exit 2
+else
+    echo "note: no Inform 6 stories (make inform), not tested"
+fi
 
 ok()     { pass=$((pass + 1)); }
 not_ok() { echo "FAIL: $*"; fail=$((fail + 1)); }
@@ -240,6 +250,18 @@ for sc in $photopia_scenes; do
 done
 
 # ------------------------------------------------------------------
+# Inform 6: selftest checks the code the compiler generates, as V3 and V5
+
+if [ -f selftest.z3 ]; then
+    echo "hello cube" > selftest.in
+    for v in 3 5; do
+        run selftest$v 0 selftest.in selftest.z$v
+        has selftest$v "selftest: all passed"
+        grep '^FAIL' selftest$v.out | sed 's/^/    /'
+    done
+fi
+
+# ------------------------------------------------------------------
 # save and restore
 
 printf 'T1.SAV\nT1.SAV\n' > save5.in
@@ -344,6 +366,8 @@ for w in "$top"/tests/walkthroughs/*.txt; do
     [ -f "$w" ] || continue
     name=$(basename "$w" .txt)
     story=$(ls "$name".z? 2>/dev/null | head -1)
+    # an Inform 6 story not built is skipped (noted above)
+    [ -z "$story" ] && [ -f "$top/tests/inform/$name.inf" ] && continue
     [ -n "$story" ] || { not_ok "$name: no story"; continue; }
     seed=$(sed -n 's/^# seed: *//p' "$w")
     grep -v '^#' "$w" > "$name.in"

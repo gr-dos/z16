@@ -49,6 +49,16 @@ cp "$exe" z16.exe
 cp "$top/build/eat.exe" eat.exe || exit 2
 python3 "$top/tests/stories.py" "$work" || exit 2
 cp "$fx"/*.z3 "$fx"/*.z5 .
+# stories compiled with Inform 6 (make inform), when inform6 was found
+inform=${Z16_INFORM_DIR:-$top/build/inform}
+if [ -f "$inform/selftest.z3" ]; then
+    cp "$inform"/*.z3 "$inform"/*.z5 .
+elif [ "${Z16_INFORM:-0}" = 1 ]; then
+    echo "Inform 6 stories missing (Z16_INFORM=1): run make inform" >&2
+    exit 2
+else
+    echo "note: no Inform 6 stories (make inform), not tested"
+fi
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -126,6 +136,11 @@ step big3c0 z16 -c 0 big3.z3 '<empty.txt'
 echo all > all.txt
 step czech z16 czech.z5 '<empty.txt'
 step praxix z16 -u 2 praxix.z5 '<all.txt'
+if [ -f selftest.z3 ]; then
+    printf 'hello cube\r\n' > hello.txt
+    step selftest3 z16 selftest.z3 '<hello.txt'
+    step selftest5 z16 selftest.z5 '<hello.txt'
+fi
 
 # ---- screen mode (CGA colour) ----
 printf 'a\033\110\nhello world\nfoo\033\073\001\001' > input.key
@@ -337,6 +352,12 @@ rc czech 0
 has czech "Passed: 406, Failed: 0"
 rc praxix 0
 has praxix "All tests passed."
+if [ -f selftest.z3 ]; then
+    for v in 3 5; do
+        rc selftest$v 0
+        has selftest$v "selftest: all passed"
+    done
+fi
 
 # screen mode, colour
 rc input 0

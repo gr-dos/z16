@@ -6,6 +6,9 @@
 #   make host                    host (gcc) build for VM tests, build/host/z16
 #   make test-host               VM tests with the host build (tests/host.sh)
 #   make fixtures                fetch the pinned test stories
+#   make inform                  build tests/inform/*.inf into build/inform
+#                                (Inform 6 and its library; the tests use
+#                                them when inform6 is installed)
 #   make clean
 #
 # z16.exe is compiled and linked against libc16 only (its ABI is in
@@ -78,14 +81,36 @@ host: build/host/z16
 fixtures:
 	scripts/fetch-fixtures build/fixtures
 
-test: z16.exe build/eat.exe fixtures
+# Test stories compiled with Inform 6 (inform6-compiler and
+# inform6-library on Debian and Ubuntu): our own sources, as V5 (the
+# standard library) and as V3 and V5 (selftest, no library).
+INFORM6 ?= inform6
+INFORM_STORIES := build/inform/beacon.z5 build/inform/selftest.z3 \
+                  build/inform/selftest.z5
+
+build/inform/%.z5: tests/inform/%.inf
+	@mkdir -p build/inform
+	$(INFORM6) -q -v5 $< $@
+
+build/inform/%.z3: tests/inform/%.inf
+	@mkdir -p build/inform
+	$(INFORM6) -q -v3 $< $@
+
+inform: $(INFORM_STORIES)
+
+# with inform6 the tests build and play its stories; without, they skip
+# them (unless Z16_INFORM=1)
+HAVE_INFORM6 := $(shell command -v $(INFORM6) 2>/dev/null)
+TEST_INFORM  := $(if $(HAVE_INFORM6),$(INFORM_STORIES))
+
+test: z16.exe build/eat.exe fixtures $(TEST_INFORM)
 	sh tests/run.sh $(CURDIR)/z16.exe
 
-test-host: build/host/z16 fixtures
+test-host: build/host/z16 fixtures $(TEST_INFORM)
 	sh tests/host.sh $(CURDIR)/build/host/z16
 
 clean:
 	rm -f *.o *.obj *.err *.map z16.exe
-	rm -rf build/obj build/host
+	rm -rf build/obj build/host build/inform
 
-.PHONY: host fixtures test test-host clean
+.PHONY: host fixtures inform test test-host clean
