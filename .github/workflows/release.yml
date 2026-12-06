@@ -41,13 +41,13 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y dosbox-x
+          sudo apt-get install -y dosbox-x frotz
 
       - name: Build and test
         if: steps.version.outputs.new == 'true'
         run: |
           make
-          make test-host
+          Z16_INTEROP=1 make test-host
           make test
 
       - name: Create release

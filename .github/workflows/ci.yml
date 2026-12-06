@@ -27,13 +27,13 @@ jobs:
       - name: Install DOSBox-X
         run: |
           sudo apt-get update
-          sudo apt-get install -y dosbox-x
+          sudo apt-get install -y dosbox-x frotz
 
       - name: Build
         run: make
 
       - name: Host VM tests
-        run: make test-host
+        run: Z16_INTEROP=1 make test-host
 
       - name: Test
         run: make test
