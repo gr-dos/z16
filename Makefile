@@ -44,6 +44,13 @@ build/obj/%.obj: src/%.c $(HDRS) VERSION $(LIBC16) $(TOOLS_ENV)
 	@mkdir -p build/obj
 	$(WATCOM_ENV) && $(CC) $(CFLAGS) -fo=$@ $<
 
+# Test helper: run a program with little conventional memory free.
+build/eat.exe: tests/eat.c $(LIBC16) $(TOOLS_ENV)
+	@mkdir -p build/obj
+	$(WATCOM_ENV) && $(CC) $(CFLAGS) -fo=build/obj/eat.obj tests/eat.c && \
+	  wlink option quiet, nodefaultlibs format dos name $@ \
+	  file build/obj/eat.obj library $(LIBC16)
+
 # The pinned libc16 release (scripts/fetch-libc16). A LIBC16_ROOT given
 # on the command line must already be built.
 ifeq ($(LIBC16_ROOT),build/libc16)
@@ -71,7 +78,7 @@ host: build/host/z16
 fixtures:
 	scripts/fetch-fixtures build/fixtures
 
-test: z16.exe fixtures
+test: z16.exe build/eat.exe fixtures
 	sh tests/run.sh $(CURDIR)/z16.exe
 
 test-host: build/host/z16 fixtures

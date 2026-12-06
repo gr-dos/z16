@@ -46,6 +46,7 @@ export LC_ALL
 
 cd "$work" || exit 2
 cp "$exe" z16.exe
+cp "$top/build/eat.exe" eat.exe || exit 2
 python3 "$top/tests/stories.py" "$work" || exit 2
 cp "$fx"/*.z3 "$fx"/*.z5 .
 
@@ -147,6 +148,12 @@ step zsave z16 -s 7 zork1.z3 '<zs1.in'
 step zrestore z16 -s 7 zork1.z3 '<zs2.in'
 step zjunk z16 -s 7 zork1.z3 '<zs3.in'
 step zforeign z16 -s 7 zork1.z3 '<zs4.in'
+
+# ---- low conventional memory (eat KB: leave only KB KiB free) ----
+printf 'no\r\n\r\nz\r\n' > p.in
+step lowmem eat 60 z16.exe photopia.z5 '<p.in'
+step lowcache eat 100 z16.exe -v photopia.z5 '<p.in'
+step minmem eat 72 z16.exe -v -u 0 -c 0 photopia.z5 '<p.in'
 
 # ---- complete games, in stream mode ----
 walks=
@@ -359,6 +366,14 @@ for s in zjunk zforeign; do
     check "$s: game unchanged" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
 done
 has zforeign "different story"
+
+# low memory: refused cleanly, or a smaller cache
+rc lowmem 2
+rc lowcache 0
+has lowcache "instructions"
+check "lowcache: cache shrank" sh -c "tr -d '\r' < $(out lowcache) | grep -q 'cache [0-9]* KiB' && ! grep -q 'cache 64 KiB' $(out lowcache)"
+rc minmem 0
+has minmem "cache 4 KiB"
 
 # complete games
 for name in $walks; do
