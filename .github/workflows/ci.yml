@@ -24,16 +24,32 @@ jobs:
           path: build/fixtures
           key: fixtures-${{ hashFiles('scripts/fetch-fixtures') }}
 
-      - name: Install DOSBox-X
+      - name: Install DOSBox-X, frotz and Inform 6
         run: |
           sudo apt-get update
           sudo apt-get install -y dosbox-x frotz inform6-compiler inform6-library
+          dpkg-query -W dosbox-x frotz inform6-compiler inform6-library
 
       - name: Build
         run: make
 
+      - name: Work directory for the tests
+        run: mkdir -p "$RUNNER_TEMP/z16-work"
+
       - name: Host VM tests
         run: Z16_INTEROP=1 Z16_INFORM=1 make test-host
+        env:
+          TMPDIR: ${{ runner.temp }}/z16-work
 
       - name: Test
         run: Z16_INFORM=1 make test
+        env:
+          TMPDIR: ${{ runner.temp }}/z16-work
+
+      - name: Keep the test work directories of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-work
+          path: ${{ runner.temp }}/z16-work
+          if-no-files-found: ignore
