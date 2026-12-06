@@ -276,10 +276,10 @@ static void rnd_seed(unsigned long s)
 
 static zword rnd_next(void)
 {
-    rnd_state ^= rnd_state << 13;
+    /* 32-bit xorshift; masked so a 64-bit host build agrees with DOS */
+    rnd_state = (rnd_state ^ rnd_state << 13) & 0xFFFFFFFFUL;
     rnd_state ^= rnd_state >> 17;
-    rnd_state ^= rnd_state << 5;
-    rnd_state &= 0xFFFFFFFFUL;
+    rnd_state = (rnd_state ^ rnd_state << 5) & 0xFFFFFFFFUL;
     return (zword)(rnd_state >> 9);
 }
 
