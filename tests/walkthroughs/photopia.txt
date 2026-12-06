@@ -1,0 +1,172 @@
+# Photopia (release 1 / 120416) complete walkthrough for z16 tests
+# seed: 1
+# expect: "Good night, Alley," you
+# expect: You turn out the light.
+# expect: The Photopia is a low-energy
+#
+# Notes: in stream mode every read_char (the game's "press a key" pauses,
+# mostly at scene changes) consumes one whole input line.  Lines that are
+# just "k" answer those pauses.
+#
+# Instructions?
+no
+# key pause after the title
+k
+# Red: speeding down Montgomery Boulevard with Rob
+z
+z
+# two key pauses at the scene change
+k
+k
+# Red planet: any direction leads on; the greenhouse is five moves out
+n
+n
+n
+n
+n
+get undamaged container
+s
+s
+s
+s
+s
+up
+# key pause
+k
+# Alley in the pool (home office)
+look
+exit
+exit
+enter pool
+tilt head
+breathe into mouth
+press chest
+k
+k
+# Undersea castle: the first exit taken from the great hall leads to the keep
+push blue button
+s
+n
+n
+n
+get pickaxe
+get shovel
+s
+s
+s
+up
+k
+# In the dark: wait
+z
+z
+z
+z
+z
+z
+k
+k
+# Golden beach
+stand
+get pod
+get shovel
+get coin
+n
+dig
+get chest
+n
+nw
+k
+# Front yard with Alley (Sam)
+exit
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+k
+k
+# Crystal labyrinth: fly over it
+w
+remove spacesuit
+up
+up
+w
+k
+# Queensport Middle School gym (Jon)
+turn off switch
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+k
+# Driving down Bartlett Hill Road
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+talk to alley
+1
+z
+z
+z
+z
+z
+k
+k
+# The stone forest
+x trees
+z
+z
+z
+z
+z
+open chest
+get dirt
+drop dirt
+i
+look
+x dirt
+plant pod
+talk to salesman
+1
+talk to salesman
+2
+talk to salesman
+1
+give coin to salesman
+k
+# Wendy's bedroom: Alley's dream transcript plays out with key pauses
+talk to alley
+3
+k
+k
+k
+k
+k
+k
+k
+k
+k
+# Mrs. Mackaye comes home
+turn off light
+# The nursery: the Photopia
+push white button
+push white button
+push white button
+push white button
+turn off light
+# final key pauses: the closing title card (upper window, not shown in
+# stream mode), then the game ends by itself (no quit prompt)
+k
+k
