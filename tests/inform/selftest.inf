@@ -1,0 +1,186 @@
+! selftest: Inform 6 code without the library, built as V3 and V5 for
+! z16's tests. Checks what the compiler generates (arithmetic, objects,
+! properties, arrays, strings, calls, input) and prints one line per
+! failure and a total. Part of z16; MIT licence (see LICENSE).
+
+Release 1;
+Serial "261206";
+
+Global passed;
+Global failed;
+Global counter;
+
+Attribute heavy;
+Attribute shiny;
+Property weight 5;
+Property colour;
+Property tags;
+
+Array bytes -> 1 2 3 250;
+Array words --> 1000 (-2) $7fff 0;
+Array tab table 10 20 30;
+Array str string "abc";
+Array textbuf -> 64;
+Array parsebuf -> 34;
+Array outbuf -> 82;
+
+Object chest "chest"
+  with weight 10, colour 3, tags 1 2 3,
+  has  heavy;
+Object ball "red ball" chest
+  with colour 4;
+Object cube "cube" chest;
+Object stone "stone";
+
+! word I of a byte array (z-machine words are big-endian)
+[ Word a i; return (a->(2 * i)) * 256 + a->(2 * i + 1); ];
+
+[ Check n ok;
+  if (ok) passed++;
+  else { failed++; print "FAIL ", n, "^"; }
+];
+
+[ Fact n; if (n <= 1) return 1; return n * Fact(n - 1); ];
+[ Args a b c; return a + b * 10 + c * 100; ];
+[ Counted; counter++; return counter; ];
+[ RetTrue; rtrue; ];
+[ Classify x;
+  switch (x) {
+    1, 2: return 10;
+    3 to 5: return 20;
+    'hello': return 30;
+    default: return 40;
+  }
+];
+
+[ Arithmetic x y;
+  Check(1, 7 + 5 == 12);
+  Check(2, 7 - 12 == -5);
+  Check(3, -7 * 6 == -42);
+  x = -7; y = 2;
+  Check(4, x / y == -3);
+  Check(5, x % y == -1);
+  x = 7; y = -2;
+  Check(6, x / y == -3);
+  Check(7, x % y == 1);
+  x = $7fff; y = -32768;
+  Check(8, x + 1 == $8000);              ! variables: the compiler would
+  Check(9, y - 1 == 32767);              ! refuse constants that overflow
+  x = 300;
+  Check(10, x * x == 24464);             ! 90000 mod 65536
+  Check(11, ($f0f0 & $ff00) == $f000);
+  Check(12, ($f0f0 | $0f00) == $fff0);
+  Check(13, ~0 == -1);
+  x = -5; y = 3;                         ! variables: the compiler
+  Check(14, x < y && y > x);             ! folds constant comparisons
+  x = $8000;
+  Check(15, x < 0);                      ! signed comparison
+  x = 5; x++; ++x; x--;
+  Check(16, x == 6);
+  #Iftrue (#version_number >= 5);
+  x = 1; @log_shift x 4 -> y;
+  Check(17, y == 16);
+  x = -16; @art_shift x (-2) -> y;
+  Check(18, y == -4);
+  x = $8000; @log_shift x (-15) -> y;
+  Check(19, y == 1);
+  #Endif;
+];
+
+[ Objects o n;
+  Check(20, parent(ball) == chest);
+  Check(21, child(chest) == cube || child(chest) == ball);
+  n = 0; objectloop (o in chest) n++;
+  Check(22, n == 2);
+  move stone to chest;
+  Check(23, stone in chest && child(chest) == stone);
+  remove stone;
+  Check(24, parent(stone) == nothing && sibling(stone) == nothing);
+  Check(25, chest has heavy && ball hasnt heavy);
+  give ball shiny heavy; give chest ~heavy;
+  Check(26, ball has shiny && ball has heavy && chest hasnt heavy);
+  Check(27, children(chest) == 2);
+];
+
+[ Properties;
+  Check(30, chest.weight == 10);
+  Check(31, ball.weight == 5);           ! the default
+  chest.weight = 99;
+  Check(32, chest.weight == 99);
+  Check(33, (chest provides colour) && ~~(stone provides colour));
+  Check(34, chest.#tags == 6);
+  Check(35, (chest.&tags)-->2 == 3);
+  Check(36, ball.colour == 4);
+];
+
+[ Arrays i s;
+  Check(40, bytes->3 == 250);
+  Check(41, words-->1 == -2 && words-->2 == $7fff);
+  Check(42, tab-->0 == 3 && tab-->3 == 30);
+  Check(43, str->0 == 3 && str->1 == 'a' && str->3 == 'c');
+  bytes->0 = 255;
+  Check(44, bytes->0 == 255);
+  s = 0; for (i = 1 : i <= tab-->0 : i++) s = s + tab-->i;
+  Check(45, s == 60);
+  i = 0; while (i < 10) i = i + 3;
+  Check(46, i == 12);
+  i = 0; do { i++; } until (i >= 5);
+  Check(47, i == 5);
+];
+
+[ Calls f;
+  Check(50, Fact(7) == 5040);
+  Check(51, Args(1, 2, 3) == 321);
+  Check(52, Args(1, 2) == 21);           ! missing arguments are zero
+  Check(53, Args() == 0);
+  f = Args;
+  Check(54, f(4, 5, 6) == 654);          ! an indirect call
+  counter = 0;
+  Check(55, Counted() + Counted() == 3);
+  Check(56, RetTrue() == 1);
+  Check(57, Classify(2) == 10 && Classify(4) == 20);
+  Check(58, Classify('hello') == 30 && Classify(9) == 40);
+];
+
+[ Strings n;
+  ! output stream 3 into an array: the printed text can be checked
+  @output_stream 3 outbuf;
+  print "n=", -123, " ", (char) 'Z', " ", (name) ball, " ", (string) "s";
+  @output_stream -3;
+  n = Word(outbuf, 0);
+  Check(60, n == 19);                    ! "n=-123 Z red ball s"
+  Check(61, outbuf->2 == 'n' && outbuf->4 == '-' && outbuf->9 == 'Z');
+  Check(62, outbuf->11 == 'r' && outbuf->20 == 's');
+];
+
+[ Input n w;
+  ! one line of input: "hello cube"
+  textbuf->0 = 60;
+  parsebuf->0 = 8;
+  print "Type: ";
+  #Iftrue (#version_number == 3);
+  @sread textbuf parsebuf;
+  #Ifnot;
+  textbuf->1 = 0;
+  @aread textbuf parsebuf -> n;
+  Check(70, n == 10 || n == 13);         ! the terminator (Enter)
+  #Endif;
+  n = parsebuf->1;
+  Check(71, n == 2);
+  w = Word(parsebuf, 1);
+  Check(72, w == 'hello');
+  Check(73, Word(parsebuf, 3) == 'cube');
+];
+
+[ Main;
+  print "selftest, Z-machine version ", #version_number, "^";
+  Arithmetic();
+  Objects();
+  Properties();
+  Arrays();
+  Calls();
+  Strings();
+  Input();
+  print "selftest: ", passed, " passed, ", failed, " failed^";
+  if (failed == 0) print "selftest: all passed^";
+];
