@@ -153,6 +153,8 @@ static int get_key(unsigned long ticks)
             int c = keys_buf[keys_pos++];
             if (c == '\r')
                 return get_key(ticks);
+            if (c == 0x01)      /* ^A: the timer runs out here */
+                return ticks ? -1 : get_key(ticks);
             if (c == '\n')
                 return '\r';
             if (c == 0x1B && keys_pos < keys_len)   /* ESC n: extended key */
