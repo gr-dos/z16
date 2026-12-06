@@ -392,6 +392,42 @@ def tables():
     return s
 
 
+def preload():
+    """V5 preloaded input of 200, 201 and 255 characters (F4)."""
+    s = Story(5)
+    text = s.array(bytes([255]) + bytes(256))
+    parse = s.array(bytes([8]) + bytes(33))
+    m = s.routine('main')
+    for n in (200, 201, 255):
+        fill = Label()
+        m.op('store', 0x11, 0)                  # global 1: index
+        m.label(fill)
+        m.op('mod', G(1), 26, store='sp')
+        m.op('add', 'sp', ord('a'), store='sp')
+        m.op('add', G(1), 2, store=G(0))
+        m.op('storeb', text, G(0), 'sp')
+        filled = Label()
+        m.op('inc_chk', 0x11, n - 1, branch=filled)
+        m.op('jump', fill)
+        m.label(filled)
+        m.op('storeb', text, 1, n)
+        m.op('aread', text, parse, store='sp')
+        m.op('print', text='len ')
+        m.op('loadb', text, 1, store='sp')
+        m.op('print_num', 'sp')
+        m.op('print', text=' last ')
+        m.op('loadb', text, 1, store=G(0))
+        m.op('add', G(0), 1, store=G(0))
+        m.op('loadb', text, G(0), store='sp')
+        m.op('print_char', 'sp')
+        m.op('new_line')
+    m.op('print', text='preload done')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
 def header_variant(base, offset, value):
     data = bytearray(base)
     data[offset] = value
@@ -421,6 +457,7 @@ def main():
         'input.z5': input_story(),
         'save5.z5': save5(),
         'tables.z5': tables(),
+        'preload.z5': preload(),
     }
     for name, s in stories.items():
         fix_dangling(s)

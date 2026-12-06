@@ -128,6 +128,10 @@ step arith z16 arith.z5 '<empty.txt'
 step objects3 z16 objects3.z3 '<empty.txt'
 step objects5 z16 objects5.z5 '<empty.txt'
 step tables z16 tables.z5 '<empty.txt'
+printf '\r\n\r\n\r\n' > enter3.txt
+printf '\n\n\n' > enter3.key
+step preload z16 preload.z5 '<enter3.txt'
+step preloads z16 -k enter3.key -S preload.scr preload.z5
 step big5 z16 big5.z5 '<empty.txt'
 step big5c0 z16 -c 0 big5.z5 '<empty.txt'
 step big3c0 z16 -c 0 big3.z3 '<empty.txt'
@@ -340,6 +344,13 @@ ABCD
 EFGH
 8
 EOS
+rc preload 0
+has preload "len 200 last r"
+has preload "len 201 last s"
+has preload "len 255 last u"
+rc preloads 0
+python3 "$top/tests/screen.py" PRELOAD.SCR > preload.txt
+check "preload in screen mode: all three reads" grep -q 'preload done' preload.txt
 for s in big5 big5c0 big3c0; do
     rc $s 0
     has $s "5005"

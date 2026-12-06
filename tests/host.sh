@@ -165,6 +165,16 @@ same tables "4
 ABCD
 EFGH
 8"
+# preloaded input of 200, 201 and 255 characters: stream and screen
+printf '\n\n\n' > enter3.in
+run preload 0 enter3.in preload.z5
+has preload "len 200 last r"
+has preload "len 201 last s"
+has preload "len 255 last u"
+printf '\n\n\n' > enter3.keys
+run preload-scr 0 empty -k enter3.keys -S preload.scr preload.z5
+python3 "$top/tests/screen.py" preload.scr > preload.txt
+check "preload in screen mode: all three reads" grep -q 'preload done' preload.txt
 for c in 64 0; do
     for v in 3 5; do
         run big$v-c$c 0 empty -c $c big$v.z$v

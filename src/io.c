@@ -255,6 +255,8 @@ void io_status_line(void)
 
 /* ---- input ------------------------------------------------------- */
 
+#define INPUT_MAX 255           /* the most a text buffer holds */
+
 static zword tick_routine;
 
 static int tick(void)
@@ -293,24 +295,27 @@ static int play_line(zbyte *buf, int max, int *len)
 zword io_read(zword text, zword parse, zword time, zword routine)
 {
     static zbyte terms[32];
-    zbyte buf[200];
+    static zbyte buf[INPUT_MAX];  /* static: off the small C stack */
     int max, len = 0, t, i;
 
     out_flush();
+    /* The buffer's capacity is a byte (V3: less one for the
+     * terminating zero), so up to 255 characters; both lengths are
+     * clamped before anything is copied. */
     if (version == 3) {
         max = RB(text) - 1;
     } else {
         max = RB(text);
         len = RB((zword)(text + 1));
-        if (len > max)
-            len = 0;
-        for (i = 0; i < len; i++)
-            buf[i] = RB((zword)(text + 2 + i));
     }
     if (max < 0)
         max = 0;
-    if (max > (int)sizeof buf)
-        max = sizeof buf;
+    if (max > INPUT_MAX)
+        max = INPUT_MAX;
+    if (len > max)
+        len = 0;                /* bad preloaded input: ignored */
+    for (i = 0; i < len; i++)
+        buf[i] = RB((zword)(text + 2 + i));
 
     terms[0] = 0;
     if (version >= 5 && DW(H_TERM_CHARS) != 0) {
@@ -359,7 +364,7 @@ zword io_read(zword text, zword parse, zword time, zword routine)
 
     if (t == 13) {
         if (rec_fd >= 0) {
-            char line[200];
+            static char line[INPUT_MAX];
             for (i = 0; i < len; i++)
                 line[i] = (char)text_cp437(buf[i]);
             write_line(rec_fd, line, len);
