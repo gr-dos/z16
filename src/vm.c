@@ -425,7 +425,7 @@ static zword sdiv(zword a, zword b, int rem)
     zword ub = (b & 0x8000) ? (zword)-b : b;
 
     if (b == 0)
-        fatal_addr("division by zero", op_pc);
+        fatal("division by zero");
     if (rem) {
         zword r = (zword)(ua % ub);
         return (a & 0x8000) ? (zword)-r : r;
@@ -747,8 +747,8 @@ static void op_var(zbyte o)
                 else
                     out_char(13);
             }
-            for (i = 0; i < b; i++)
-                out_char(RB(a++));
+            for (i = 0; i < b; i++, a++)
+                out_char(RB(a));
             a = (zword)(a + skip);
         }
         break;
