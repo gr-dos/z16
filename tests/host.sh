@@ -312,7 +312,9 @@ check "failed save leaves no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
 # Skipped without dfrotz, unless Z16_INTEROP=1 (as in CI).
 dfrotz=${DFROTZ:-dfrotz}
 if command -v "$dfrotz" > /dev/null 2>&1; then
-    # frotz: -L loads a save at startup; its own saves get ".qzl"
+    # frotz: -L loads a save at startup; 2.55 adds ".qzl" to the name
+    # typed for a save, 2.54 does not
+    fsave() { ls "$1.qzl" "$1" 2>/dev/null | head -1; }
     frotz() { _n=$1; shift; timeout 60 "$dfrotz" -q -m -R "$work" "$@" > "$_n.out" 2> "$_n.err" < "$_n.in"; check "$_n: frotz exit status" [ $? = 0 ]; }
 
     printf 'open mailbox\ntake leaflet\nnorth\nsave\nZQ.SAV\n' > zq.in
@@ -324,8 +326,8 @@ if command -v "$dfrotz" > /dev/null 2>&1; then
 
     printf 'open mailbox\ntake leaflet\nnorth\nsave\nfq\n' > fq-save.in
     frotz fq-save -s 1 zork1.z3
-    check "frotz wrote a V3 save" [ -f fq.qzl ]
-    printf 'restore\nfq.qzl\ninventory\nlook\n' > zq-load.in
+    check "frotz wrote a V3 save" [ -n "$(fsave fq)" ]
+    printf 'restore\n%s\ninventory\nlook\n' "$(fsave fq)" > zq-load.in
     run zq-load 0 zq-load.in zork1.z3
     has zq-load "A leaflet"
     has zq-load "north side of a white house"
@@ -336,14 +338,14 @@ if command -v "$dfrotz" > /dev/null 2>&1; then
     run zp-save 0 zp.in -s 1 photopia.z5
     printf 'look\n' > fp-load.in
     frotz fp-load -L ZP.SAV photopia.z5
-    has fp-load "Among the ruins of the living quarters"
+    has fp-load "Scattered around you are the remains"
 
     { pcmds; printf 'save\nfp\n'; } > fp-save.in
     frotz fp-save -s 1 photopia.z5
-    check "frotz wrote a V5 save" [ -f fp.qzl ]
-    printf 'no\nk\nrestore\nfp.qzl\nlook\n' > zp-load.in
+    check "frotz wrote a V5 save" [ -n "$(fsave fp)" ]
+    printf 'no\nk\nrestore\n%s\nlook\n' "$(fsave fp)" > zp-load.in
     run zp-load 0 zp-load.in photopia.z5
-    has zp-load "Among the ruins of the living quarters"
+    has zp-load "Scattered around you are the remains"
 elif [ "${Z16_INTEROP:-0}" = 1 ]; then
     not_ok "dfrotz not found (Z16_INTEROP=1)"
 else
