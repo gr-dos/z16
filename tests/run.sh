@@ -183,6 +183,12 @@ printf 'open mailbox\ntake leaflet\nrestore\nJUNK.SAV\ninventory\n' > zs3.in
 printf 'open mailbox\ntake leaflet\nrestore\nT1.SAV\ninventory\n' > zs4.in
 printf 'not a save file at all, just text\r\n' > JUNK.SAV
 step save5 z16 save5.z5 '<save5.in'
+printf 'r\r\nu\r\n' > undor.in
+printf 's\r\nU1.SAV\r\nU1.SAV\r\n' > undos.in
+printf 's\r\nU2.SAV\r\nNONE.SAV\r\n' > undof.in
+step undor z16 undo5.z5 '<undor.in'
+step undos z16 undo5.z5 '<undos.in'
+step undof z16 undo5.z5 '<undof.in'
 step zsave z16 -s 7 zork1.z3 '<zs1.in'
 step zrestore z16 -s 7 zork1.z3 '<zs2.in'
 step zjunk z16 -s 7 zork1.z3 '<zs3.in'
@@ -422,6 +428,14 @@ done
 # save and restore
 rc save5 0
 has save5 "save result 1"
+rc undor 0
+has undor "restore_undo 0"
+rc undos 0
+has undos "restored"
+has undos "restore_undo 0"
+rc undof 0
+has undof "restore failed"
+has undof "undo ok"
 has save5 "restored g0 11 stack 77"
 check "save5: Quetzal file" sh -c "head -c 12 T1.SAV | tail -c 4 | grep -q IFZS"
 check "save5: no temporary file" [ ! -f 'Z16SAVE.$$$' ]

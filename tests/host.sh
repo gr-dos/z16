@@ -281,6 +281,20 @@ fi
 # ------------------------------------------------------------------
 # save and restore
 
+# undo history: gone after restart and after a restore from a file,
+# kept after a restore that failed
+printf 'r\nu\n' > undo-r.in
+run undo-restart 0 undo-r.in undo5.z5
+has undo-restart "restore_undo 0"
+printf 's\nU1.SAV\nU1.SAV\n' > undo-s.in
+run undo-restore 0 undo-s.in undo5.z5
+has undo-restore "restored"
+has undo-restore "restore_undo 0"
+printf 's\nU2.SAV\nNONE.SAV\n' > undo-f.in
+run undo-failed 0 undo-f.in undo5.z5
+has undo-failed "restore failed"
+has undo-failed "undo ok"
+
 printf 'T1.SAV\nT1.SAV\n' > save5.in
 run save5 0 save5.in save5.z5
 has save5 "save result 1"

@@ -155,6 +155,7 @@ int   save_game(zaddr resume);  /* 1 saved, 0 failed */
 int   restore_game(zaddr *resume);      /* 1 restored, 0 unchanged */
 int   save_undo(zaddr resume);
 int   restore_undo(zaddr *resume);
+void  undo_clear(void);                 /* restart, restore from a file */
 zword save_aux(zword table, zword bytes, zword name);
 zword restore_aux(zword table, zword bytes, zword name);
 

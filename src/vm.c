@@ -409,6 +409,7 @@ void vm_restart(void)
     scr_split(0);
     scr_set_window(0);
     scr_erase_window(-1);
+    undo_clear();
     vm_init();
 }
 

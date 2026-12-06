@@ -480,6 +480,7 @@ int restore_game(zaddr *resume)
         }
         DB(H_FLAGS2 + 1) = (zbyte)((DB(H_FLAGS2 + 1) & ~0x03) | keep);
         vm_header();
+        undo_clear();
         *resume = c.pc;
         strcpy(save_name, name);
     }
@@ -507,6 +508,14 @@ static void FAR *undo_part(unsigned slot, int which)
     if (which >= 2)
         p += (unsigned)((sizeof zstack + 15) >> 4);
     return os_farseg(undo_block, p);
+}
+
+/* Forgets every undo state: after a restart or a restore from a file,
+ * states from before must not come back. */
+void undo_clear(void)
+{
+    undo_next = 0;
+    undo_count = 0;
 }
 
 int save_undo(zaddr resume)

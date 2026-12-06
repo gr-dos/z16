@@ -428,6 +428,64 @@ def preload():
     return s
 
 
+def undo5():
+    """Undo history across restart and restore (F6). The first letter
+    of the first line picks the test:
+      r: save_undo, restart; then u: restore_undo must fail
+      s: save_undo, save, restore; a restore that worked leaves no undo,
+         one that failed keeps it"""
+    s = Story(5)
+    text = s.array(bytes([20]) + bytes(21))
+    parse = s.array(bytes([4]) + bytes(17))
+    m = s.routine('main')
+    undone, restored, t_s, t_u = Label(), Label(), Label(), Label()
+    m.op('print', text='>')
+    m.op('storeb', text, 1, 0)
+    m.op('aread', text, parse, store='sp')
+    m.op('loadb', text, 2, store=G(0))
+    m.op('je', G(0), ord('s'), branch=t_s)
+    m.op('je', G(0), ord('u'), branch=t_u)
+    # r: save_undo, restart
+    m.op('save_undo', store=G(1))
+    m.op('je', G(1), 2, branch=undone)
+    m.op('print', text='saved, restarting')
+    m.op('new_line')
+    m.op('restart')
+    m.label(t_u)
+    m.op('restore_undo', store='sp')
+    m.op('print', text='restore_undo ')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    m.label(t_s)
+    m.op('save_undo', store=G(1))
+    m.op('je', G(1), 2, branch=undone)
+    m.op('save', store=G(2))
+    m.op('je', G(2), 2, branch=restored)
+    m.op('restore', store=G(3))
+    m.op('print', text='restore failed')
+    m.op('new_line')
+    m.op('restore_undo', store='sp')
+    m.op('print', text='restore_undo ')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    m.label(restored)
+    m.op('print', text='restored')
+    m.op('new_line')
+    m.op('restore_undo', store='sp')
+    m.op('print', text='restore_undo ')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    m.label(undone)
+    m.op('print', text='undo ok')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
 def set_length(data, n, v):
     """DATA cut to N bytes, with the header's file length saying so."""
     unit = 2 if v == 3 else 4
@@ -508,6 +566,7 @@ def main():
         'save5.z5': save5(),
         'tables.z5': tables(),
         'preload.z5': preload(),
+        'undo5.z5': undo5(),
     }
     for name, s in stories.items():
         fix_dangling(s)
