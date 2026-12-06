@@ -223,6 +223,10 @@ void os_scr_cursor(int row, int col)
 {
 }
 
+void os_beep(void)
+{
+}
+
 /* Keys are bytes of standard input; "\e" followed by a byte is
  * OS_KEY(byte).  At end of input the game is ended (exit status 0). */
 int os_key(unsigned long timeout)

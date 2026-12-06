@@ -85,6 +85,7 @@ int  os_scr_get(int row, int col);              /* attr << 8 | ch */
 void os_scr_scroll(int top, int bot, int attr);
 void os_scr_fill(int top, int left, int bot, int right, int attr);
 void os_scr_cursor(int row, int col);
+void os_beep(void);
 
 /*
  * The next key: a character 1..255, or OS_KEY(scan) for an extended

@@ -296,6 +296,15 @@ void os_scr_cursor(int row, int col)
     int86(0x10, &r, &r);
 }
 
+void os_beep(void)
+{
+    union REGS r;
+
+    r.x.ax = 0x0E07;            /* teletype BEL: the PC speaker */
+    r.x.bx = 0;
+    int86(0x10, &r, &r);
+}
+
 int os_key(unsigned long timeout)
 {
     union REGS r;
