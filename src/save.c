@@ -88,15 +88,18 @@ static int rfd;
 static zbyte rbuf[512];
 static unsigned rn, rp;
 static unsigned long rpos, rlimit;      /* file offset, chunk end */
+static int r_err;               /* a read failed, or the file ended early */
 
 static int r_seek(unsigned long pos, unsigned long limit)
 {
     rn = rp = 0;
     rpos = pos;
     rlimit = limit;
+    r_err = 0;
     return os_seek(rfd, pos);
 }
 
+/* The next byte of the chunk; -1 at its end, or on an error (r_err). */
 static int r_byte(void)
 {
     if (rpos >= rlimit)
@@ -106,6 +109,7 @@ static int r_byte(void)
         rp = 0;
         if (rn == 0 || rn == OS_IOERR) {
             rn = 0;
+            r_err = 1;
             return -1;
         }
     }
@@ -404,29 +408,57 @@ static int fail(const char *why)
     return 0;
 }
 
+static unsigned long be32(const zbyte *b)
+{
+    return (unsigned long)b[0] << 24 | (unsigned long)b[1] << 16 |
+           (unsigned long)b[2] << 8 | b[3];
+}
+
+/*
+ * Finds the chunks, checking the container: the FORM must fit in the
+ * file, every chunk (and its pad byte, when its length is odd) in the
+ * FORM, each required chunk must be there once.  Lengths are compared
+ * with the space left, never added to a position first, so no length
+ * can wrap.
+ */
 static int find_chunks(struct chunks *c)
 {
     zbyte h[16];
-    unsigned long form_len, pos, len;
+    unsigned long fsize, form_end, pos, len, room;
+    long n;
     int have_hd = 0;
 
+    n = os_filesize(rfd);
+    if (n < 12)
+        return fail(n < 0 ? "cannot read the file" : "not a Quetzal save file");
+    fsize = (unsigned long)n;
     if (r_seek(0, 12) != 0)
         return fail("cannot read the file");
     if (os_read(rfd, h, 12) != 12 || memcmp(h, "FORM", 4) != 0 ||
         memcmp(h + 8, "IFZS", 4) != 0)
         return fail("not a Quetzal save file");
-    form_len = (unsigned long)h[4] << 24 | (unsigned long)h[5] << 16 |
-               (unsigned)h[6] << 8 | h[7];
+    len = be32(h + 4);
+    if (len < 4 || len > fsize - 8)
+        return fail("the file is truncated or its length is wrong");
+    form_end = 8 + len;
     c->mem_at = c->stks_at = 0;
-    for (pos = 12; pos + 8 <= form_len + 8; pos += 8 + len + (len & 1)) {
+    for (pos = 12; pos < form_end; pos += 8 + len + (len & 1)) {
+        if (form_end - pos < 8)
+            return fail("a chunk header is cut off");
         if (os_seek(rfd, pos) != 0 || os_read(rfd, h, 8) != 8)
             return fail("the file is truncated");
-        len = (unsigned long)h[4] << 24 | (unsigned long)h[5] << 16 |
-              (unsigned)h[6] << 8 | h[7];
+        len = be32(h + 4);
+        room = form_end - pos - 8;
+        if (len > room)
+            return fail("a chunk runs past the end of the file");
+        if ((len & 1) && len == room)
+            return fail("an odd-length chunk has no pad byte");
         if (memcmp(h, "IFhd", 4) == 0) {
             zbyte d[13];
             int i;
-            if (len < 13 || os_read(rfd, d, 13) != 13)
+            if (have_hd)
+                return fail("there are two IFhd chunks");
+            if (len != 13 || os_read(rfd, d, 13) != 13)
                 return fail("the IFhd chunk is bad");
             if ((zword)(d[0] << 8 | d[1]) != DW(H_RELEASE) ||
                 (zword)(d[8] << 8 | d[9]) != DW(H_CHECKSUM))
@@ -437,13 +469,17 @@ static int find_chunks(struct chunks *c)
             c->pc = (zaddr)d[10] << 16 | (zaddr)d[11] << 8 | d[12];
             have_hd = 1;
         } else if (memcmp(h, "CMem", 4) == 0 || memcmp(h, "UMem", 4) == 0) {
+            if (c->mem_at)
+                return fail("there are two memory chunks");
             c->mem_at = pos + 8;
             c->mem_len = len;
             c->compressed = h[0] == 'C';
         } else if (memcmp(h, "Stks", 4) == 0) {
+            if (c->stks_at)
+                return fail("there are two Stks chunks");
             c->stks_at = pos + 8;
             c->stks_len = len;
-        }
+        }                       /* other chunks (ANNO, IntD...) are skipped */
     }
     if (!have_hd || c->mem_at == 0 || c->stks_at == 0)
         return fail("a chunk is missing");
@@ -473,7 +509,7 @@ static int do_mem(const struct chunks *c, int apply)
             run = (unsigned)n + 1;
         }
         if (i + run > dyn_size)
-            return fail("the memory is the wrong size");
+            return fail("the memory chunk is too long for the story");
         while (run--) {
             if (apply) {
                 if ((i & PAGE_MASK) == 0 || i == 0) {
@@ -487,6 +523,10 @@ static int do_mem(const struct chunks *c, int apply)
             i++;
         }
     }
+    if (r_err)
+        return fail("the memory chunk is cut off");
+    if (!c->compressed && i != dyn_size)
+        return fail("the memory is the wrong size");
     if (apply && c->compressed) {       /* the rest is unchanged */
         for (; i < dyn_size; i++) {
             if ((i & PAGE_MASK) == 0) {
@@ -553,6 +593,8 @@ static int do_stks(const struct chunks *c, int apply)
         }
         first = 0;
     }
+    if (r_err)
+        return fail("the stack chunk is cut off");
     if (first)
         return fail("the stack chunk is empty");
     if (apply) {
@@ -579,7 +621,10 @@ int restore_game(zaddr *resume)
         keep = DB(H_FLAGS2 + 1) & 0x03;
         ok = do_mem(&c, 1) && do_stks(&c, 1);
         if (!ok) {
-            /* Only a read error between the passes can get here. */
+            /* The first pass read and checked every byte, so only the
+             * file failing to read the same way again (a disk error, a
+             * floppy taken out) gets here, with the game half restored:
+             * z16 stops (exit status 3) rather than play on with it. */
             os_close(rfd);
             fatal("save file became unreadable during restore");
         }

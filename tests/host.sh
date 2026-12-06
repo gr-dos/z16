@@ -340,6 +340,25 @@ done
 has restore-T1 "different story"
 has restore-NOSUCH "cannot open"
 
+# Broken containers and chunks (tests/quetzal.py): refused, the game as
+# it was; an extra chunk, and the save uncompressed (UMem), restored.
+for k in $(python3 "$top/tests/quetzal.py" kinds | cut -d' ' -f1) umem; do
+    if [ $k = umem ]; then
+        python3 "$top/tests/quetzal.py" umem zork1.z3 Z1.SAV Q.SAV
+    else
+        python3 "$top/tests/quetzal.py" bad $k Z1.SAV Q.SAV
+    fi
+    printf 'open mailbox\nrestore\nQ.SAV\ninventory\n' > q.in
+    run q-$k 0 q.in -s 7 zork1.z3
+    case $k in
+    anno|umem)
+        check "restore, $k: restored" sh -c "sed -n '/^>inventory/,\$p' q-$k.out | grep -q 'A leaflet'" ;;
+    *)
+        has q-$k "[Restore failed:"
+        check "restore, $k: game unchanged" sh -c "sed -n '/^>inventory/,\$p' q-$k.out | grep -q 'empty-handed'" ;;
+    esac
+done
+
 # Replacing a save never loses the old one: a full disk, a failed close,
 # a failed rename (and its rollback) are injected (os_host.c), in a
 # directory of their own so that leftover files show.

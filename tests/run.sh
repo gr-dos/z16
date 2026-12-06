@@ -242,6 +242,17 @@ for sc in $photopia_scenes; do
     step "hp$k" z16 -s 1 -k p$k.key -S hp$k.scr photopia.z5
 done
 
+# broken save files (tests/quetzal.py), made from the CGA batch's
+# Z1.SAV between the batches: each refused, the game as it was; and the
+# same save with an extra chunk, and uncompressed (UMem), restored
+qkinds=$(python3 "$top/tests/quetzal.py" kinds | cut -d' ' -f1)
+qn=0
+for k in $qkinds umem; do
+    qn=$((qn + 1))
+    printf 'open mailbox\r\nrestore\r\nQ%02d.SAV\r\ninventory\r\n' $qn > q$qn.in
+    step "q_$(echo $k | tr - _)" z16 -s 7 zork1.z3 "<q$qn.in"
+done
+
 # dosbox MACHINE STEPS-FILE: run a batch file in an emulated 8086
 dosbox() {
     SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 1800 \
@@ -253,6 +264,12 @@ dosbox() {
 }
 
 dosbox cga cga.bat
+qn=0
+for k in $qkinds; do
+    qn=$((qn + 1))
+    python3 "$top/tests/quetzal.py" bad $k Z1.SAV "$(printf 'Q%02d.SAV' $qn)"
+done
+python3 "$top/tests/quetzal.py" umem zork1.z3 Z1.SAV "$(printf 'Q%02d.SAV' $((qn + 1)))"
 dosbox hercules herc.bat
 
 # ------------------------------------------------------------------
@@ -468,6 +485,17 @@ for s in zjunk zforeign; do
     check "$s: game unchanged" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
 done
 has zforeign "different story"
+for k in $qkinds umem; do
+    q=q_$(echo $k | tr - _)
+    rc $q 0
+    case $k in
+    anno|umem)
+        check "restore, $k: restored" sh -c "tr -d '\r' < $(out $q) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'" ;;
+    *)
+        has $q "[Restore failed:"
+        check "restore, $k: game unchanged" sh -c "tr -d '\r' < $(out $q) | sed -n '/^>inventory/,\$p' | grep -q 'empty-handed'" ;;
+    esac
+done
 rc zresave 0
 rc zrerest 0
 check "zork1: save replaced, restored" sh -c "tr -d '\r' < $(out zrerest) | sed -n '/^>look/,\$p' | grep -q 'North of House'"
