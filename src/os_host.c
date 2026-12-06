@@ -166,6 +166,7 @@ int os_getline(char *buf, unsigned size)
 {
     size_t n;
 
+    fflush(stdout);             /* the prompt, before waiting */
     if (fgets(buf, (int)size, stdin) == 0)
         return -1;
     n = strlen(buf);
