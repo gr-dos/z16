@@ -22,18 +22,20 @@ typedef unsigned long  zaddr;
 
 /* ---- files ------------------------------------------------------- */
 
-#define OS_RDONLY 0
-#define OS_CREATE 1             /* create or truncate, write only */
+#define OS_RDONLY     0
+#define OS_CREATE     1         /* create or truncate, write only */
+#define OS_CREATE_NEW 2         /* create, write only; -1 if it exists */
 
 #define OS_IOERR  ((unsigned)-1)
 
 int      os_open(const char *path, int mode);   /* handle, or -1 */
-void     os_close(int fd);
+int      os_close(int fd);                      /* 0, or -1 */
 int      os_seek(int fd, unsigned long pos);    /* 0, or -1 */
 unsigned os_read(int fd, void FAR *buf, unsigned n);        /* or OS_IOERR */
 unsigned os_write(int fd, const void FAR *buf, unsigned n); /* or OS_IOERR */
 long     os_filesize(int fd);                   /* or -1 */
 int      os_remove(const char *path);
+/* 0, or -1; fails if TO exists (as DOS does, on every system). */
 int      os_rename(const char *from, const char *to);
 int      os_exists(const char *path);
 

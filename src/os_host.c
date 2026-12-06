@@ -18,16 +18,56 @@
 
 /* ---- files ------------------------------------------------------- */
 
-int os_open(const char *path, int mode)
+/*
+ * Tests inject failures: Z16_HOST_WRITE_FAIL (every write: a full
+ * disk), Z16_HOST_FAIL_CLOSE (every close of a file being written),
+ * Z16_HOST_FAIL_RENAME=N,M... (the Nth, Mth... rename, from 1).
+ */
+static int fail_nth(const char *var, unsigned *count)
 {
-    if (mode == OS_CREATE)
-        return open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    return open(path, O_RDONLY);
+    const char *s = getenv(var);
+    char buf[16];
+    unsigned n = ++*count;
+
+    if (s == 0)
+        return 0;
+    snprintf(buf, sizeof buf, "%u", n);
+    while (*s) {
+        size_t k = strcspn(s, ",");
+        if (k == strlen(buf) && strncmp(s, buf, k) == 0)
+            return 1;
+        s += k;
+        if (*s == ',')
+            s++;
+    }
+    return 0;
 }
 
-void os_close(int fd)
+static unsigned rename_count;
+static int writing[256];        /* handles opened for writing */
+
+int os_open(const char *path, int mode)
 {
-    close(fd);
+    int fd;
+
+    if (mode == OS_CREATE)
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    else if (mode == OS_CREATE_NEW)
+        fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    else
+        fd = open(path, O_RDONLY);
+    if (fd >= 0 && fd < 256)
+        writing[fd] = mode != OS_RDONLY;
+    return fd;
+}
+
+int os_close(int fd)
+{
+    int w = fd >= 0 && fd < 256 && writing[fd];
+
+    if (close(fd) != 0)
+        return -1;
+    return w && getenv("Z16_HOST_FAIL_CLOSE") ? -1 : 0;
 }
 
 int os_seek(int fd, unsigned long pos)
@@ -68,7 +108,12 @@ int os_remove(const char *path)
 
 int os_rename(const char *from, const char *to)
 {
-    return rename(from, to);
+    if (fail_nth("Z16_HOST_FAIL_RENAME", &rename_count))
+        return -1;
+    /* as DOS: never over an existing file */
+    if (link(from, to) != 0)
+        return -1;
+    return unlink(from) == 0 ? 0 : -1;
 }
 
 int os_exists(const char *path)

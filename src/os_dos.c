@@ -18,10 +18,32 @@
 
 /* ---- files ------------------------------------------------------- */
 
+/* INT 21h 5Bh, create a new file: fails if it exists.  DOS 2 lacks
+ * it (error 1), so there the name is checked first. */
+static int create_new(const char *path)
+{
+    union REGS r;
+    struct SREGS sr;
+    int h;
+
+    segread(&sr);
+    r.h.ah = 0x5B;
+    r.x.cx = 0;
+    r.x.dx = (unsigned)path;
+    intdosx(&r, &r, &sr);
+    if (!r.x.cflag)
+        return r.x.ax;
+    if (r.x.ax != 1 || os_exists(path) || _dos_creat(path, 0, &h) != 0)
+        return -1;
+    return h;
+}
+
 int os_open(const char *path, int mode)
 {
     int h;
 
+    if (mode == OS_CREATE_NEW)
+        return create_new(path);
     if (mode == OS_CREATE) {
         if (_dos_creat(path, 0, &h) != 0)
             return -1;
@@ -31,9 +53,9 @@ int os_open(const char *path, int mode)
     return h;
 }
 
-void os_close(int fd)
+int os_close(int fd)
 {
-    _dos_close(fd);
+    return _dos_close(fd) == 0 ? 0 : -1;
 }
 
 int os_seek(int fd, unsigned long pos)
