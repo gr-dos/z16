@@ -256,14 +256,14 @@ none of which is committed here.
   Microsoft's MIT-licensed repositories; building them from the ZIL
   sources with a pinned ZILF, and Inform 6 / PunyInform-compiled
   fixtures, are still to be added.
-- **Hardware validation** is outstanding; every result so far is from
-  DOSBox-X configured as an 8086 (`cputype=8086`), CGA and Hercules:
+- **Hardware validation** is planned for 0.02; every result in 0.01 is
+  from DOSBox-X configured as an 8086 (`cputype=8086`), CGA and Hercules:
 
   | Machine | CPU | Status |
   |---|---|---|
-  | phaistos | NEC V20 | not yet tested |
-  | julian | 286 | not yet tested |
-  | miles | 386 | not yet tested |
+  | phaistos | NEC V20 | planned for 0.02 |
+  | julian | 286 | planned for 0.02 |
+  | miles | 386 | planned for 0.02 |
 
   The Hitchhiker's Guide to the Galaxy (V3) is a private compatibility
   target, to be played from a legally owned copy; it is never committed
