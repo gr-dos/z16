@@ -40,15 +40,15 @@ check() {
 
 # run NAME STATUS STDIN-FILE Z16-ARGS...: output in NAME.out, NAME.err
 run() {
-    name=$1 want=$2 input=$3
+    _n=$1 _w=$2 _i=$3
     shift 3
-    timeout 120 "$z16" "$@" < "$input" > "$name.out" 2> "$name.err"
-    got=$?
-    if [ "$got" = "$want" ]; then
+    timeout 120 "$z16" "$@" < "$_i" > "$_n.out" 2> "$_n.err"
+    _g=$?
+    if [ "$_g" = "$_w" ]; then
         ok
     else
-        not_ok "$name: exit status $got, expected $want"
-        sed 's/^/    /' "$name.err" | head -5
+        not_ok "$_n: exit status $_g, expected $_w"
+        sed 's/^/    /' "$_n.err" | head -5
     fi
 }
 
@@ -216,6 +216,28 @@ check "V3 status line location" \
 check "V3 status line reverse" [ "$(cell z1.scr 0 5)" = 70 ]
 check "V3 lower window text" \
     sh -c "python3 '$top/tests/screen.py' z1.scr | grep -q 'reveals a leaflet'"
+
+# Photopia's colours, scene by scene, and the monochrome fallback.
+# Photopia in screen mode: the walkthrough's first N commands as keys
+# ("k" lines are single key presses), for the colour of each scene.
+pkeys() {
+    grep -v '^#' "$top/tests/walkthroughs/photopia.txt" | head -n "$1" |
+        awk '{ if ($0 == "k") printf "k"; else printf "%s\n", $0 }'
+}
+# N:ATTRIBUTE pairs: the scene after N commands and its main attribute
+# (real-world scenes are black on white; the story scenes coloured text)
+photopia_scenes="10:04 28:01 40:70 52:0E 70:03 100:02"
+# the attribute most cells have
+main_attr() { python3 "$top/tests/screen.py" "$1" 80 --attrs | tr ' ' '\n' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }'; }
+for sc in $photopia_scenes; do
+    k=${sc%%:*} want=${sc#*:}
+    pkeys "$k" > p$k.keys
+    run photopia-$k 0 empty -s 1 -k p$k.keys -S p$k.scr photopia.z5
+    check "photopia colour after $k commands: $want" [ "$(main_attr p$k.scr)" = "$want" ]
+    run photopia-m$k 0 empty -m -s 1 -k p$k.keys -S pm$k.scr photopia.z5
+    m=07                        # colours ignored: always white on black
+    check "photopia monochrome after $k commands: $m" [ "$(main_attr pm$k.scr)" = "$m" ]
+done
 
 # ------------------------------------------------------------------
 # save and restore

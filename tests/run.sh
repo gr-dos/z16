@@ -136,6 +136,22 @@ step windows z16 -k any.key -S win.scr windows.z5
 step winmono z16 -m -k any.key -S winm.scr windows.z5
 step zorkscr z16 -k zork.key -S zork.scr zork1.z3
 
+# ---- Photopia's colours ----
+# Photopia in screen mode: the walkthrough's first N commands as keys
+# ("k" lines are single key presses), for the colour of each scene.
+pkeys() {
+    grep -v '^#' "$top/tests/walkthroughs/photopia.txt" | head -n "$1" |
+        awk '{ if ($0 == "k") printf "k"; else printf "%s\n", $0 }'
+}
+# N:ATTRIBUTE pairs: the scene after N commands and its main attribute
+# (real-world scenes are black on white; the story scenes coloured text)
+photopia_scenes="10:04 28:01 40:70 52:0E 70:03 100:02"
+for sc in $photopia_scenes; do
+    k=${sc%%:*}
+    pkeys "$k" > p$k.key
+    step "p$k" z16 -s 1 -k p$k.key -S p$k.scr photopia.z5
+done
+
 # ---- save and restore ----
 printf 'T1.SAV\nT1.SAV\n' > save5.in
 printf 'open mailbox\ntake leaflet\nsave\nZ1.SAV\nnorth\ndrop leaflet\nrestore\nZ1.SAV\ninventory\nlook\n' > zs1.in
@@ -174,6 +190,10 @@ fi
 batch=herc.bat
 step hwin z16 -k any.key -S hwin.scr windows.z5
 step hzork z16 -k zork.key -S hzork.scr zork1.z3
+for sc in $photopia_scenes; do
+    k=${sc%%:*}
+    step "hp$k" z16 -s 1 -k p$k.key -S hp$k.scr photopia.z5
+done
 
 # dosbox MACHINE STEPS-FILE: run a batch file in an emulated 8086
 dosbox() {
@@ -348,6 +368,17 @@ check "hercules: no colour" [ "$(cell HWIN.SCR 21 0)" = 07 ]
 check "hercules: italic underlined" [ "$(cell HWIN.SCR 23 0)" = 01 ]
 rc hzork 0
 check "hercules: V3 status line" sh -c "python3 '$top/tests/screen.py' HZORK.SCR 80 --row 0 | grep -q '^ West of House'"
+
+# Photopia's colours, and readable monochrome on the Hercules
+main_attr() { scr "$1" 80 --attrs | tr ' ' '\n' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }'; }
+for sc in $photopia_scenes; do
+    k=${sc%%:*} want=${sc#*:}
+    rc "p$k" 0
+    check "photopia colour after $k commands: $want" [ "$(main_attr P$k.SCR)" = "$want" ]
+    rc "hp$k" 0
+    m=07                        # colours ignored: always white on black
+    check "hercules photopia after $k commands: $m" [ "$(main_attr HP$k.SCR)" = "$m" ]
+done
 
 # save and restore
 rc save5 0
