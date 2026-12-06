@@ -27,7 +27,7 @@ CFLAGS = -q -zq -zl -zld -x -ms -0 -os -s -bt=dos -wx -we \
          -I$(LIBC16_DIR)/include '-DVERSION="$(VERSION)"'
 
 # Sources shared by the DOS and host builds, plus each one's OS layer.
-COMMON  := z16
+COMMON  := z16 mem vm obj text io screen save
 DOS_SRC := $(COMMON) os_dos
 HOST_SRC := $(COMMON) os_host
 HDRS    := $(wildcard src/*.h)
