@@ -27,13 +27,13 @@ jobs:
       - name: Install DOSBox-X
         run: |
           sudo apt-get update
-          sudo apt-get install -y dosbox-x frotz
+          sudo apt-get install -y dosbox-x frotz inform6-compiler inform6-library
 
       - name: Build
         run: make
 
       - name: Host VM tests
-        run: Z16_INTEROP=1 make test-host
+        run: Z16_INTEROP=1 Z16_INFORM=1 make test-host
 
       - name: Test
-        run: make test
+        run: Z16_INFORM=1 make test

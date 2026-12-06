@@ -41,14 +41,14 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y dosbox-x frotz
+          sudo apt-get install -y dosbox-x frotz inform6-compiler inform6-library
 
       - name: Build and test
         if: steps.version.outputs.new == 'true'
         run: |
           make
-          Z16_INTEROP=1 make test-host
-          make test
+          Z16_INTEROP=1 Z16_INFORM=1 make test-host
+          Z16_INFORM=1 make test
 
       - name: Create release
         if: steps.version.outputs.new == 'true'
