@@ -47,6 +47,7 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           make
+          make test-host
           make test
 
       - name: Create release
