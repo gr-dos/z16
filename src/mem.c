@@ -167,11 +167,12 @@ int mem_open(const char *path, unsigned cache_kb, int want_undo, char *err)
         page_slot[i] = -1;
         slot_page[i] = -1;
     }
-    want = story_pages - res_pages;
+    want = story_pages - res_pages;     /* every page: all fit */
     if (cache_kb < 1024 && want > cache_kb * 2u)
         want = cache_kb * 2u;
-    if (want != 0 && want < MIN_SLOTS && story_pages - res_pages > want)
-        want = MIN_SLOTS;
+    if (want < MIN_SLOTS && story_pages - res_pages > want)
+        want = story_pages - res_pages < MIN_SLOTS
+               ? story_pages - res_pages : MIN_SLOTS;
     while (want != 0) {
         slot_base = os_faralloc((unsigned long)want << PAGE_SHIFT);
         if (slot_base)
