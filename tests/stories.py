@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""stories.py - build z16's diagnostic stories into DIR.
+
+Each story checks one area and prints what it found; tests/host.sh and
+tests/run.sh compare the output (or the exit status, or the screen).
+Independently authored for z16 (MIT).
+
+    stories.py DIR
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from zasm import Story, Label   # noqa: E402
+
+L = lambda n: ('l', n)          # noqa: E731
+G = lambda n: ('g', n)          # noqa: E731
+
+
+def hello(v):
+    s = Story(v)
+    m = s.routine('main')
+    m.op('print', text='Hello from a V%d story.' % v)
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def recurse(depth):
+    """R(n) = n ? R(n-1) + 1 : 0, printed; deep enough to fail if asked."""
+    s = Story(5)
+    r = s.routine('r', nlocals=1)
+    done = Label()
+    r.op('jz', L(1), branch=done)
+    r.op('sub', L(1), 1, store='sp')
+    r.op('call_vs', r, 'sp', store='sp')
+    r.op('add', 'sp', 1, store='sp')
+    r.op('ret_popped')
+    r.label(done)
+    r.op('ret', 0)
+    m = s.routine('main')
+    m.op('call_vs', r, depth, store='sp')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def stack_overflow():
+    s = Story(5)
+    m = s.routine('main')
+    top = Label()
+    m.label(top)
+    m.op('push', 1)
+    m.op('jump', top)
+    s.main = m
+    return s
+
+
+def stack_underflow():
+    s = Story(5)
+    m = s.routine('main')
+    m.op('add', 'sp', 'sp', store='sp')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def illegal(v, raw):
+    s = Story(v)
+    m = s.routine('main')
+    m.op('print', text='before')
+    m.op('new_line')
+    m.raw(raw)
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def bad_write():
+    s = Story(5)
+    m = s.routine('main')
+    m.op('storeb', 0x3FF0, 0, 1)        # beyond dynamic memory
+    m.op('quit')
+    s.main = m
+    s.file_padding = 0x4000
+    return s
+
+
+def div_zero():
+    s = Story(5)
+    m = s.routine('main')
+    m.op('div', 1, 0, store='sp')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def arith():
+    """Signed division and remainder corner cases on a real 8086."""
+    s = Story(5)
+    m = s.routine('main')
+    for a, b in [(-32768, -1), (-32768, 1), (-32768, 2), (7, -2), (-7, 2),
+                 (-7, -2), (32767, -1)]:
+        m.op('div', a, b, store='sp')
+        m.op('print_num', 'sp')
+        m.op('print_char', ord(' '))
+        m.op('mod', a, b, store='sp')
+        m.op('print_num', 'sp')
+        m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def big(v):
+    """Code and strings far beyond 64 KiB, crossing cache pages.
+
+    V5: about 240 KiB; V3: about 120 KiB.  Routines sit just before
+    512-byte page boundaries so instructions straddle them, strings
+    straddle them too, and a static table is read across one.
+    """
+    s = Story(v)
+    texts = ['String number %d, which is long enough to cross a page: %s.'
+             % (i, 'abcdefghij' * 4) for i in range(6)]
+    strs = [s.string(t) for t in texts]
+    tab = s.array(bytes(range(256)) * 8, static=True)   # 2 KiB
+    m = s.routine('main')
+    subs = []
+    for i in range(6):
+        r = s.routine('sub%d' % i, nlocals=2)
+        r.op('print_paddr', strs[i])
+        r.op('new_line')
+        r.op('add', L(1), L(2), store='sp')
+        r.op('ret_popped')
+        subs.append(r)
+    for i, r in enumerate(subs):
+        m.op('call_vs', r, 1000 * i, i, store='sp')
+        m.op('print_num', 'sp')
+        m.op('new_line')
+    m.op('loadw', tab, 255, store='sp')     # bytes 510, 511 of the table
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    ok = Label()
+    m.op('verify', branch=ok)
+    m.op('print', text='verify failed')
+    m.op('new_line')
+    m.op('quit')
+    m.label(ok)
+    m.op('print', text='verify ok')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    # spread the routines through high memory, each ending near a page end
+    if v == 5:
+        s.high_padding = 0x20000
+        gap = 0x3000
+    else:
+        s.high_padding = 0x10000
+        gap = 0x1800
+    for i in range(6):
+        s.code_padding['sub%d' % i] = gap - 7
+    s.file_padding = 0
+    return s
+
+
+def objects(v):
+    s = Story(v)
+    room = s.obj('room', attrs=[1], props={4: b'\x00\x05', 3: b'\x07'})
+    box = s.obj('box', attrs=[2, 30], props={5: b'\x12\x34'}, parent=room)
+    ball = s.obj('ball', props={6: b'\x01\x02\x03\x04'}, parent=box)
+    m = s.routine('main')
+
+    def num(x):
+        m.op('print_num', x)
+        m.op('print_char', ord(' '))
+
+    m.op('print_obj', box)
+    m.op('print_char', ord(' '))
+    m.op('get_parent', box, store='sp'); num('sp')
+    m.op('get_child', box, store='sp', branch=Label('x1'), on=False)
+    num('sp')
+    m.op('get_sibling', box, store='sp', branch=Label('x2'), on=False)
+    num('sp')
+    m.op('new_line')
+    m.op('get_prop', room, 4, store='sp'); num('sp')
+    m.op('get_prop', room, 3, store='sp'); num('sp')
+    m.op('get_prop', room, 9, store='sp'); num('sp')    # default: 0
+    m.op('get_prop_addr', ball, 6, store=G(0))
+    m.op('get_prop_len', G(0), store='sp'); num('sp')
+    m.op('get_next_prop', room, 0, store='sp'); num('sp')
+    m.op('get_next_prop', room, 4, store='sp'); num('sp')
+    m.op('get_next_prop', room, 3, store='sp'); num('sp')
+    m.op('new_line')
+    m.op('put_prop', box, 5, 999)
+    m.op('get_prop', box, 5, store='sp'); num('sp')
+    m.op('set_attr', ball, 7)
+    t = Label()
+    m.op('test_attr', ball, 7, branch=t)
+    m.op('print', text='attr-not-set ')
+    m.label(t)
+    m.op('clear_attr', box, 30)
+    t2 = Label()
+    m.op('test_attr', box, 30, branch=t2, on=False)
+    m.op('print', text='attr-not-cleared ')
+    m.label(t2)
+    m.op('insert_obj', ball, room)
+    m.op('get_child', room, store='sp', branch=Label('x3'), on=False)
+    num('sp')
+    m.op('get_sibling', ball, store='sp', branch=Label('x4'), on=False)
+    num('sp')
+    m.op('remove_obj', box)
+    m.op('get_sibling', ball, store='sp', branch=Label('x5'), on=False)
+    num('sp')
+    m.op('get_parent', box, store='sp'); num('sp')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def fix_dangling(s):
+    """Point any unplaced branch Labels at the next instruction."""
+    for r in s.routines:
+        new = []
+        for it in r.items:
+            new.append(it)
+            if it[0] == 'branch' and hasattr(it[1], 'addr') and \
+                    it[1].addr is None and it[1] not in \
+                    [x[1] for x in r.items if x[0] == 'label']:
+                new.append(('label', it[1]))
+        r.items = new
+    return s
+
+
+def windows():
+    """Windows, styles and colours, checked from the screen dump."""
+    s = Story(5)
+    m = s.routine('main')
+    m.op('set_colour', 9, 6)            # white on blue
+    m.op('erase_window', -1)
+    m.op('split_window', 3)
+    m.op('set_window', 1)
+    m.op('set_text_style', 1)           # reverse
+    m.op('set_cursor', 1, 1)
+    m.op('print', text='UPPER-REVERSE')
+    m.op('set_text_style', 0)
+    m.op('set_cursor', 2, 10)
+    m.op('set_text_style', 2)           # bold
+    m.op('print', text='BOLD@2,10')
+    m.op('set_text_style', 0)
+    m.op('set_cursor', 3, 70)
+    m.op('print', text='WRAPS-NOT')
+    m.op('set_window', 0)
+    for i in range(30):                 # scrolling with an upper window
+        m.op('print', text='line ')
+        m.op('print_num', i)
+        m.op('new_line')
+    m.op('set_colour', 3, 2)            # red on black
+    m.op('print', text='RED-ON-BLACK')
+    m.op('new_line')
+    m.op('set_colour', 5, 4)            # yellow on green
+    m.op('print', text='YELLOW-ON-GREEN')
+    m.op('new_line')
+    m.op('set_colour', 1, 1)            # defaults
+    m.op('set_text_style', 4)           # italic
+    m.op('print', text='ITALIC')
+    m.op('set_text_style', 0)
+    m.op('new_line')
+    m.op('print', text='erase>')
+    m.op('print', text='GONE')
+    m.op('set_window', 1)
+    m.op('set_cursor', 2, 1)
+    m.op('erase_line', 1)
+    m.op('set_window', 0)
+    m.op('read_char', 1, store='sp')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def input_story():
+    """read_char codes, terminating characters and timed input."""
+    s = Story(5)
+    s.words = ['hello', 'world']
+    s.term_chars = [133, 129]           # F1, cursor up
+    text = s.array(bytes([40]) + bytes(41))
+    parse = s.array(bytes([8]) + bytes(33))
+    s.globals[0] = 0
+    tick = s.routine('tick')
+    t_done = Label()
+    tick.op('inc', 0x10)                # global 0: ticks seen
+    tick.op('print', text='[tick]')
+    tick.op('jl', G(0), 2, branch=t_done)
+    tick.op('rtrue')
+    tick.label(t_done)
+    tick.op('rfalse')
+    m = s.routine('main')
+    for _ in range(3):
+        m.op('read_char', 1, store='sp')
+        m.op('print', text='char ')
+        m.op('print_num', 'sp')
+        m.op('new_line')
+    # a line ended by Enter, then one ended by F1
+    for _ in range(2):
+        m.op('print', text='>')
+        m.op('storeb', text, 1, 0)      # no preloaded input
+        m.op('aread', text, parse, store='sp')
+        m.op('print', text='term ')
+        m.op('print_num', 'sp')
+        m.op('print', text=' words ')
+        m.op('loadb', parse, 1, store='sp')
+        m.op('print_num', 'sp')
+        m.op('print', text=' first ')
+        m.op('loadw', parse, 1, store='sp')
+        z = Label()
+        m.op('jz', 'sp', branch=z, on=True)
+        m.op('print', text='known')
+        m.label(z)
+        m.op('new_line')
+    # timed: the routine stops input after two timeouts
+    m.op('print', text='>')
+    m.op('storeb', text, 1, 0)
+    m.op('aread', text, parse, 10, tick, store='sp')
+    m.op('new_line')
+    m.op('print', text='timed term ')
+    m.op('print_num', 'sp')
+    m.op('print', text=' ticks ')
+    m.op('print_num', G(0))
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def save5():
+    """V5 save, restore and undo of globals and the stack."""
+    s = Story(5)
+    m = s.routine('main', nlocals=0)
+    restored = Label()
+    m.op('store', 0x10, 11)
+    m.op('push', 77)
+    m.op('save', store=G(1))
+    m.op('je', G(1), 2, branch=restored)
+    m.op('print', text='save result ')
+    m.op('print_num', G(1))
+    m.op('new_line')
+    m.op('store', 0x10, 22)
+    m.op('restore', store=G(1))
+    m.op('print', text='restore failed ')
+    m.op('print_num', G(1))
+    m.op('new_line')
+    m.op('print', text='g0 ')
+    m.op('print_num', G(0))
+    m.op('new_line')
+    m.op('quit')
+    m.label(restored)
+    m.op('print', text='restored g0 ')
+    m.op('print_num', G(0))
+    m.op('print', text=' stack ')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def tables():
+    """copy_table, scan_table, print_table, output stream 3, encode."""
+    s = Story(5)
+    buf = s.array(bytes(64))
+    src = s.array(b'ABCDEFGH')
+    m = s.routine('main')
+    m.op('copy_table', src, buf, 8)
+    m.op('scan_table', ord('E'), buf, 8, 0x01, store='sp',
+         branch=Label('f'), on=False)
+    m.op('sub', 'sp', buf, store='sp')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('print_table', buf, 4, 2, 0)
+    m.op('new_line')
+    m.op('output_stream', 3, buf)
+    m.op('print', text='captured')
+    m.op('output_stream', -3)
+    m.op('loadw', buf, 0, store='sp')
+    m.op('print_num', 'sp')
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
+def header_variant(base, offset, value):
+    data = bytearray(base)
+    data[offset] = value
+    return bytes(data)
+
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(out, exist_ok=True)
+    stories = {
+        'hello3.z3': hello(3),
+        'hello5.z5': hello(5),
+        'recurse.z5': recurse(100),
+        'deep.z5': recurse(1000),
+        'stackov.z5': stack_overflow(),
+        'underflw.z5': stack_underflow(),
+        'illegal3.z3': illegal(3, [0x00, 0x00, 0x00]),   # 2OP:0
+        'v5op.z3': illegal(3, [0xF9, 0xFF]),            # call_vn in V3
+        'badwrite.z5': bad_write(),
+        'divzero.z5': div_zero(),
+        'arith.z5': arith(),
+        'big5.z5': big(5),
+        'big3.z3': big(3),
+        'objects3.z3': objects(3),
+        'objects5.z5': objects(5),
+        'windows.z5': windows(),
+        'input.z5': input_story(),
+        'save5.z5': save5(),
+        'tables.z5': tables(),
+    }
+    for name, s in stories.items():
+        fix_dangling(s)
+        data = s.build()
+        open(os.path.join(out, name), 'wb').write(data)
+    base = open(os.path.join(out, 'hello5.z5'), 'rb').read()
+    bad = {
+        'ver6.z5': header_variant(base, 0, 6),
+        'ver4.z5': header_variant(base, 0, 4),
+        'ver8.z5': header_variant(base, 0, 8),
+        'ver0.z5': header_variant(base, 0, 0),
+        'trunc.z5': base[:len(base) // 2],
+        'tiny.z5': base[:40],
+        'badstat.z5': header_variant(header_variant(base, 0xE, 0xFF),
+                                     0xF, 0xF0),
+        'badglob.z5': header_variant(base, 0xC, 0xF0),
+    }
+    for name, data in bad.items():
+        open(os.path.join(out, name), 'wb').write(data)
+    open(os.path.join(out, 'empty.z5'), 'wb').write(b'')
+
+
+main()
