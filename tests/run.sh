@@ -216,7 +216,7 @@ step zalias2 z16 -s 7 zork1.z3 '<zs8.in'
 printf 'no\r\n\r\nz\r\n' > p.in
 step lowmem eat 60 z16.exe photopia.z5 '<p.in'
 step lowcache eat 100 z16.exe -v photopia.z5 '<p.in'
-step minmem eat 72 z16.exe -v -u 0 -c 0 photopia.z5 '<p.in'
+step minmem eat 74 z16.exe -v -u 0 -c 0 photopia.z5 '<p.in'
 
 # ---- complete games, in stream mode ----
 walks=
