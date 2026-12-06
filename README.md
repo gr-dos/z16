@@ -78,16 +78,29 @@ walkthroughs (`tests/README.md`).
 `save` asks for a file name, offering `STORY.SAV` (the story's name)
 or the last name used; type a name or press Enter. Saves are standard
 Quetzal (IFZS) files, the format other interpreters use (the tests
-check that saves cross both ways with frotz 2.55), holding the
-story's release, serial number and checksum: restoring a save made for
-a different story is refused.
+check that saves cross both ways with frotz: see "Quetzal
+interoperability" in `tests/README.md`), holding the story's release,
+serial number and checksum: restoring a save made for a different
+story is refused.
 
-A save is written to `Z16SAVE.$$$` in the target's directory and
-renamed over the old file only when it is complete, so a full disk or
-a write error never destroys an existing save. A restore checks the
-whole file (story identity, memory size, every stack frame) before it
-changes anything: a truncated, corrupt or foreign file is refused with
-`[Restore failed: ...]` and the game carries on as it was.
+A save is written to a new file in the target's directory, under an
+unused name (`Z16S0000.$$$`, `Z16S0001.$$$`, ...) and never over an
+existing file. Only once it is complete and closed without error does
+it replace the old save: the old file is renamed to `Z16Bnnnn.$$$`,
+the new one renamed into place, and the old one deleted. If the
+rename fails the old file is renamed back; if even that fails, z16
+says which file is which and keeps both. So a full disk, a write,
+close or rename error never loses an existing save. Auxiliary files
+(V5 tables) are written the same way.
+
+A restore checks the whole file before it changes anything: the
+container (every length against the file's size, each required chunk
+present once), story identity, memory size, every stack frame. A
+truncated, corrupt or foreign file is refused with `[Restore failed:
+...]` and the game carries on as it was. Only if the file cannot be
+read a second time, after passing the checks (a disk error, a floppy
+taken out in between), does z16 stop with exit status 3, as the game
+would be half restored.
 
 The transcript (`script`) asks for a file name too (default
 `STORY.TXT`); command recording and playback (output stream 4, input
@@ -146,9 +159,9 @@ Measured in DOSBox-X with `tests/eat.c` holding back memory:
 
 | Story | Settings | Free conventional memory needed |
 |---|---|---|
-| Photopia (234 KiB, V5) | `-c 0 -u 0` | 69 KiB |
-| Zork I (85 KiB, V3) | `-c 0 -u 0` | 68 KiB |
-| Photopia | defaults (64 KiB cache, 1 undo level) | about 150 KiB; with less, the cache shrinks automatically (100 KiB free: 32 KiB cache, no undo) |
+| Photopia (234 KiB, V5) | `-c 0 -u 0` | 73 KiB |
+| Zork I (85 KiB, V3) | `-c 0 -u 0` | 71 KiB |
+| Photopia | defaults (64 KiB cache, 1 undo level) | about 150 KiB; with less, the cache shrinks automatically (with 100 KiB free, a 16 KiB cache) |
 
 So any PC with 128 KiB plays these games, and 256 KiB plays them with
 the full default cache.
