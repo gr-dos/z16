@@ -428,6 +428,56 @@ def preload():
     return s
 
 
+def set_length(data, n, v):
+    """DATA cut to N bytes, with the header's file length saying so."""
+    unit = 2 if v == 3 else 4
+    assert n % unit == 0
+    data = bytearray(data[:n])
+    data[0x1A:0x1C] = bytes([(n // unit) >> 8, (n // unit) & 0xFF])
+    return bytes(data)
+
+
+def past_end(whole_page=False):
+    """The story ends inside its last instruction: the operand of a
+    jump lies past the end of the story, in the last page (F5); with
+    WHOLE_PAGE, the story fills that page exactly."""
+    s = Story(3)
+    m = s.routine('main')
+    m.op('print', text='before')
+    m.op('new_line')
+    s.main = m
+    data = s.build()
+    data = data.rstrip(b'\0')
+    # nops up to the jump (1OP, large constant) as the last byte, its
+    # operand cut off
+    pad = (-len(data) - 1) % 512 if whole_page else (len(data) % 2 == 0)
+    data += bytes([0xB4] * pad) + bytes([0x8C])
+    return set_length(data, len(data), 3)
+
+
+def read_end(word):
+    """loadb at the story's length, or loadw straddling its last byte,
+    in a story too small to fill its last page (F5)."""
+    def build(addr):
+        s = Story(5)
+        m = s.routine('main')
+        m.op('print', text='before')
+        m.op('new_line')
+        if word:                        # the word at ADDR
+            m.op('loadw', addr, 0, store='sp')
+        else:                           # the byte at ADDR
+            m.op('loadb', 0, addr, store='sp')
+        m.op('print', text='read past the end: ')
+        m.op('print_num', 'sp')
+        m.op('new_line')
+        m.op('quit')
+        s.main = m
+        return s.build()
+    n = len(build(0x1234))
+    n += -n % 4
+    return set_length(build(n - 1 if word else n).ljust(n, b'\0'), n, 5)
+
+
 def header_variant(base, offset, value):
     data = bytearray(base)
     data[offset] = value
@@ -475,6 +525,10 @@ def main():
                                      0xF, 0xF0),
         'badglob.z5': header_variant(base, 0xC, 0xF0),
     }
+    bad['pastend3.z3'] = past_end()
+    bad['pastpg3.z3'] = past_end(True)
+    bad['rbend5.z5'] = read_end(False)
+    bad['rwend5.z5'] = read_end(True)
     for name, data in bad.items():
         open(os.path.join(out, name), 'wb').write(data)
     open(os.path.join(out, 'empty.z5'), 'wb').write(b'')

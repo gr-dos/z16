@@ -124,6 +124,10 @@ step underflw z16 underflw.z5 '<empty.txt'
 step illegal3 z16 illegal3.z3 '<empty.txt'
 step badwrite z16 badwrite.z5 '<empty.txt'
 step divzero z16 divzero.z5 '<empty.txt'
+step pastend3 z16 pastend3.z3 '<empty.txt'
+step pastpg3 z16 pastpg3.z3 '<empty.txt'
+step rbend5 z16 rbend5.z5 '<empty.txt'
+step rwend5 z16 rwend5.z5 '<empty.txt'
 step arith z16 arith.z5 '<empty.txt'
 step objects3 z16 objects3.z3 '<empty.txt'
 step objects5 z16 objects5.z5 '<empty.txt'
@@ -316,6 +320,9 @@ expect recurse <<'EOS'
 100
 EOS
 for s in deep stackov underflw illegal3 badwrite divzero; do
+    rc $s 3
+done
+for s in pastend3 pastpg3 rbend5 rwend5; do   # the messages: host.sh
     rc $s 3
 done
 has illegal3 "before"

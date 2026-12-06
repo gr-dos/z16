@@ -21,10 +21,17 @@ static zword *locals;           /* local 1 of the current routine */
 static unsigned nlocals;
 static unsigned stack_floor;    /* lowest poppable stack word */
 
-/* The PC as a page pointer and offset, revalidated when the cache
- * replaces a page (cache_gen). */
+/*
+ * The PC as a page pointer and offset, revalidated when the cache
+ * replaces a page (cache_gen).  In the story's last page, which it
+ * may not fill, pointer and offset are both shifted by pc_bias bytes
+ * so that the story's last byte is at offset PAGE_SIZE - 1: FETCH
+ * keeps comparing with a constant (cheap on an 8086), and stepping
+ * past the end of the story is stepping past the page, into
+ * fetch_slow, which reports it.
+ */
 static zbyte FAR *pc_ptr;
-static unsigned pc_page, pc_off, pc_gen;
+static unsigned pc_page, pc_off, pc_gen, pc_bias;
 
 static zword op[8];             /* operands */
 static int nops;
@@ -32,7 +39,16 @@ static unsigned op_page, op_off; /* where the current instruction is */
 
 static zword interrupt_value;
 
-/* ---- PC ---------------------------------------------------------- */
+/* The bias of PAGE: 0 unless it is a partly filled last page. */
+static unsigned page_bias(unsigned page)
+{
+    return page == end_page ? end_bias : 0;
+}
+
+static zaddr cur_pc(void)
+{
+    return ((zaddr)pc_page << PAGE_SHIFT) + pc_off - pc_bias;
+}
 
 void vm_set_pc(zaddr a)
 {
@@ -42,11 +58,12 @@ void vm_set_pc(zaddr a)
     pc_off = (unsigned)a & PAGE_MASK;
     pc_ptr = mem_page(pc_page);
     pc_gen = cache_gen;
-}
-
-static zaddr cur_pc(void)
-{
-    return ((zaddr)pc_page << PAGE_SHIFT) + pc_off;
+    pc_bias = 0;
+    if (pc_page == end_page && end_bias != 0) {
+        pc_bias = end_bias;
+        pc_ptr = (zbyte FAR *)os_farback(pc_ptr, end_bias);
+        pc_off += end_bias;
+    }
 }
 
 /*
@@ -58,7 +75,7 @@ static void pc_jump(long off)
 {
     long o = (long)pc_off + off - 2;
 
-    if (o >= 0 && o < (long)PAGE_SIZE)
+    if ((unsigned long)o < PAGE_SIZE && (unsigned)o >= pc_bias)
         pc_off = (unsigned)o;
     else
         vm_set_pc(cur_pc() + off - 2);
@@ -66,12 +83,14 @@ static void pc_jump(long off)
 
 static zbyte fetch_slow(void)
 {
-    if (pc_off >= PAGE_SIZE) {
-        pc_page++;
-        pc_off = 0;
+    if (pc_off < PAGE_SIZE) {           /* the cache replaced the page */
+        vm_set_pc(cur_pc());
+    } else {                            /* on into the next page */
+        zaddr next = ((zaddr)pc_page + 1) << PAGE_SHIFT;
+        if (pc_bias || next >= story_len)
+            fatal_addr("read past the end of the story", cur_pc());
+        vm_set_pc(next);
     }
-    pc_ptr = mem_page(pc_page);
-    pc_gen = cache_gen;
     return pc_ptr[pc_off++];
 }
 
@@ -395,7 +414,7 @@ void vm_restart(void)
 
 zaddr vm_op_pc(void)
 {
-    return ((zaddr)op_page << PAGE_SHIFT) + op_off;
+    return ((zaddr)op_page << PAGE_SHIFT) + op_off - page_bias(op_page);
 }
 
 /* ---- the opcodes ------------------------------------------------- */

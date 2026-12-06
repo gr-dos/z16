@@ -124,6 +124,11 @@ void *os_farseg(void *p, unsigned paras)
     return (char *)p + (unsigned long)paras * 16;
 }
 
+void *os_farback(void *p, unsigned n)
+{
+    return (char *)p - n;
+}
+
 void os_farcopy(void *dst, const void *src, unsigned n)
 {
     memmove(dst, src, n);

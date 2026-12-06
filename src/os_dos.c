@@ -148,6 +148,13 @@ void FAR *os_farseg(void FAR *p, unsigned paras)
     return MK_FP(FP_SEG(p) + paras, FP_OFF(p));
 }
 
+void FAR *os_farback(void FAR *p, unsigned n)
+{
+    unsigned paras = (n + 15) >> 4;
+
+    return MK_FP(FP_SEG(p) - paras, FP_OFF(p) + (paras << 4) - n);
+}
+
 void os_farcopy(void FAR *dst, const void FAR *src, unsigned n)
 {
     _fmemcpy(dst, src, n);

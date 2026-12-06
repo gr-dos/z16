@@ -63,6 +63,7 @@
 extern zbyte version;
 extern zbyte FAR *dyn;          /* resident pages, from address 0 */
 extern unsigned long res_size;  /* bytes resident: whole pages */
+extern unsigned long rb_limit;  /* resident bytes inside the story */
 extern zword dyn_size;          /* static memory base: bytes writable */
 extern unsigned long story_len; /* bytes in the story (header or file) */
 extern unsigned cache_gen;      /* changes whenever a page is replaced */
@@ -81,6 +82,10 @@ void mem_close(void);
 /* The page holding address PAGE << PAGE_SHIFT; fatal past the story. */
 zbyte FAR *mem_page(unsigned page);
 zbyte mem_rb_slow(zaddr a);
+/* Bytes of the story in PAGE: PAGE_SIZE, less in the last page. */
+unsigned mem_page_len(unsigned page);
+extern unsigned end_page;       /* the story's last page */
+extern unsigned end_bias;       /* PAGE_SIZE less its bytes, often 0 */
 /* Reloads dynamic memory from the story file (restart): 0 or -1. */
 int  mem_reload_dynamic(void);
 /* Reads LEN bytes of the original story at OFFSET into BUF. */
@@ -88,7 +93,7 @@ int  mem_read_original(unsigned long offset, zbyte *buf, unsigned len);
 zword mem_checksum(void);
 
 /* A byte anywhere in the story; a word at any address. */
-#define RB(a)  ((zaddr)(a) < res_size ? dyn[(unsigned)(a)] : mem_rb_slow(a))
+#define RB(a)  ((zaddr)(a) < rb_limit ? dyn[(unsigned)(a)] : mem_rb_slow(a))
 zword rw(zaddr a);
 
 /* Dynamic memory, unchecked: callers have checked the address. */

@@ -23,6 +23,8 @@ zbyte FAR *dyn;
 unsigned long res_size;
 zword dyn_size;
 unsigned long story_len;
+unsigned long rb_limit;
+unsigned end_page, end_bias;
 unsigned cache_gen;
 int story_fd = -1;
 struct mem_stats mem_stats;
@@ -148,6 +150,8 @@ int mem_open(const char *path, unsigned cache_kb, unsigned undo_levels,
     }
 
     story_pages = (unsigned)((story_len + PAGE_SIZE - 1) >> PAGE_SHIFT);
+    end_page = story_pages - 1;
+    end_bias = PAGE_SIZE - mem_page_len(end_page);
     res_pages = (unsigned)(((unsigned long)dyn_size + PAGE_SIZE - 1)
                            >> PAGE_SHIFT);
     res_size = (unsigned long)res_pages << PAGE_SHIFT;
@@ -157,6 +161,7 @@ int mem_open(const char *path, unsigned cache_kb, unsigned undo_levels,
         return -1;
     }
     resident = res_size < story_len ? res_size : story_len;
+    rb_limit = resident;        /* the zero padding is not readable */
     if (resident < res_size)
         os_farset(os_farseg(dyn, (unsigned)(resident >> 4)), 0,
                   (unsigned)(res_size - resident));
@@ -286,9 +291,19 @@ zbyte mem_rb_slow(zaddr a)
     return last_ptr[(unsigned)a & PAGE_MASK];
 }
 
+unsigned mem_page_len(unsigned page)
+{
+    unsigned long off = (unsigned long)page << PAGE_SHIFT;
+
+    if (off >= story_len)
+        return 0;
+    return story_len - off < PAGE_SIZE ? (unsigned)(story_len - off)
+                                       : PAGE_SIZE;
+}
+
 zword rw(zaddr a)
 {
-    if (a + 1 < res_size)
+    if (a + 1 < rb_limit)
         return DW(a);
     return (zword)(RB(a) << 8 | RB(a + 1));
 }

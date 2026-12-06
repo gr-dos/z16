@@ -49,6 +49,9 @@ void      os_farfree(void FAR *p);
 unsigned long os_farmax(void);          /* largest block available */
 /* The pointer N paragraphs (16-byte units) past P, offset kept. */
 void FAR *os_farseg(void FAR *p, unsigned paras);
+/* The pointer N bytes before P (N at most 4096), for indexing from N
+ * on: P must not be at the very start of memory. */
+void FAR *os_farback(void FAR *p, unsigned n);
 void      os_farcopy(void FAR *dst, const void FAR *src, unsigned n);
 void      os_farset(void FAR *dst, int c, unsigned n);
 

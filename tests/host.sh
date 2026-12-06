@@ -146,6 +146,13 @@ run badwrite 3 empty badwrite.z5
 has badwrite "fatal error: write outside dynamic memory"
 run divzero 3 empty divzero.z5
 has divzero "fatal error: division by zero"
+# the last page: nothing past the story's length is read or executed
+for f in pastend3.z3 pastpg3.z3 rbend5.z5 rwend5.z5; do
+    for c in 64 0; do
+        run ${f%.*}-c$c 3 empty -c $c $f
+        has ${f%.*}-c$c "fatal error: read past the end of the story"
+    done
+done
 run arith 0 empty arith.z5
 same arith "-32768 0
 -32768 0
