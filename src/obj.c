@@ -130,7 +130,11 @@ zword obj_name(zword o)
 static zword first_prop(zword o)
 {
     zword t = prop_table(o);
-    return (zword)(t + 1 + 2 * RB(t));
+    zaddr a = (zaddr)t + 1 + 2 * RB(t);
+
+    if (a > 0xFFFFUL)
+        fatal("property table is corrupt");
+    return (zword)a;
 }
 
 /* Number and data length of the property whose size byte is at *A;
@@ -168,9 +172,9 @@ static zword find_prop(zword o, zword p, zword *len)
             return 0;
         if (n == p)
             return d;
-        a = (zword)(d + *len);
-        if (++guard > 64)
+        if ((zaddr)d + *len > 0xFFFFUL || ++guard > 64)
             fatal("property list is corrupt");
+        a = (zword)(d + *len);
     }
 }
 

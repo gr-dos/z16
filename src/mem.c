@@ -308,6 +308,18 @@ zword rw(zaddr a)
     return (zword)(RB(a) << 8 | RB(a + 1));
 }
 
+void mem_need_dyn(zaddr a, zaddr len, const char *what)
+{
+    if (a + len > dyn_size)
+        fatal_addr(what, a);
+}
+
+void mem_need_bytes(zaddr a, zaddr len, const char *what)
+{
+    if (a + len > 0x10000UL || a + len > story_len)
+        fatal_addr(what, a);
+}
+
 void wb(zword a, zbyte v)
 {
     if (a >= dyn_size)

@@ -486,6 +486,72 @@ def undo5():
     return s
 
 
+def wrap5():
+    """Story-controlled buffers whose 16-bit addresses would wrap past
+    $FFFF to the header (F7). The story is just over 64 KiB, with 20 at
+    $FFFE and $FFFF (read as a buffer's capacity). The first letter of
+    the first line picks the test:
+      o: output stream 3 to a table at $FFFE
+      n: output stream 3 to a table at the end of dynamic memory
+      r: aread into a text buffer at $FFFF (its text from $0000 on)
+      t: tokenise into a parse buffer at $FFFE (its entries from $0000)
+      e: copy_table into the end of dynamic memory
+    Each must stop with a fatal error, the header untouched."""
+    def build(dyn_end):
+        s = Story(5)
+        s.words = ['hello', 'world']
+        text = s.array(bytes([20]) + bytes(21))
+        parse = s.array(bytes([4]) + bytes(17))
+        s.file_padding = 0x10000
+        m = s.routine('main')
+        tests = {c: Label() for c in 'onrte'}
+        done = Label()
+        m.op('print', text='>')
+        m.op('storeb', text, 1, 0)
+        m.op('aread', text, parse, store='sp')
+        m.op('loadb', text, 2, store=G(0))
+        for c, lab in tests.items():
+            m.op('je', G(0), ord(c), branch=lab)
+        m.op('quit')
+        m.label(tests['o'])
+        m.op('output_stream', 3, 0xFFFE)
+        m.op('print', text='wrapped')
+        m.op('output_stream', -3)
+        m.op('jump', done)
+        m.label(tests['n'])
+        m.op('output_stream', 3, dyn_end - 3)
+        m.op('print', text='overflowing')
+        m.op('output_stream', -3)
+        m.op('jump', done)
+        m.label(tests['r'])
+        m.op('print', text='type: ')
+        m.op('aread', 0xFFFF, 0, store='sp')
+        m.op('jump', done)
+        m.label(tests['t'])
+        m.op('tokenise', text, 0xFFFE)
+        m.op('jump', done)
+        m.label(tests['e'])
+        m.op('copy_table', text, dyn_end - 4, 8)
+        m.label(done)
+        m.op('print', text='survived, version ')
+        m.op('loadb', 0, 0, store='sp')
+        m.op('print_num', 'sp')
+        m.op('new_line')
+        m.op('quit')
+        s.main = m
+        return s
+    s = build(0x1234)
+    fix_dangling(s)
+    data = s.build()
+    dyn_end = data[0xE] << 8 | data[0xF]
+    s = build(dyn_end)
+    fix_dangling(s)
+    data = bytearray(s.build())
+    assert len(data) > 0x10000 and (data[0xE] << 8 | data[0xF]) == dyn_end
+    data[0xFFFE] = data[0xFFFF] = 20
+    return bytes(data)
+
+
 def set_length(data, n, v):
     """DATA cut to N bytes, with the header's file length saying so."""
     unit = 2 if v == 3 else 4
@@ -584,6 +650,7 @@ def main():
                                      0xF, 0xF0),
         'badglob.z5': header_variant(base, 0xC, 0xF0),
     }
+    bad['wrap5.z5'] = wrap5()
     bad['pastend3.z3'] = past_end()
     bad['pastpg3.z3'] = past_end(True)
     bad['rbend5.z5'] = read_end(False)

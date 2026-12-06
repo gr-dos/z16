@@ -121,11 +121,12 @@ void out_char(zword z)
         return;
     }
     if (mem_depth > 0) {
-        zword t = mem_table[mem_depth - 1];
-        zword n = mem_count[mem_depth - 1]++;
-        if (z == 10)
-            z = 13;
-        wb((zword)(t + 2 + n), (zbyte)z);
+        zaddr at = (zaddr)mem_table[mem_depth - 1] + 2
+                   + mem_count[mem_depth - 1]++;
+        if (at >= dyn_size)     /* no 16-bit wrap into the header */
+            fatal_addr("output stream 3 table overflows dynamic memory",
+                       at);
+        DB(at) = (zbyte)(z == 10 ? 13 : z);
         return;
     }
     if (z == 10)
@@ -178,6 +179,7 @@ void out_stream(int n, zword table)
     case 3:
         if (mem_depth >= MEM_DEPTH)
             fatal("output stream 3 nested too deeply");
+        mem_need_dyn(table, 2, "output stream 3 table outside dynamic memory");
         mem_table[mem_depth] = table;
         mem_count[mem_depth] = 0;
         mem_depth++;
@@ -312,10 +314,13 @@ zword io_read(zword text, zword parse, zword time, zword routine)
         max = 0;
     if (max > INPUT_MAX)
         max = INPUT_MAX;
+    mem_need_dyn(text, version == 3 ? 1 : 2, "text buffer outside dynamic memory");
     if (len > max)
         len = 0;                /* bad preloaded input: ignored */
+    if (len > 0)
+        mem_need_dyn(text, (zaddr)len + 2, "text buffer outside dynamic memory");
     for (i = 0; i < len; i++)
-        buf[i] = RB((zword)(text + 2 + i));
+        buf[i] = DB((zaddr)text + 2 + i);
 
     terms[0] = 0;
     if (version >= 5 && DW(H_TERM_CHARS) != 0) {
@@ -352,14 +357,16 @@ zword io_read(zword text, zword parse, zword time, zword routine)
     for (i = 0; i < len; i++)
         if (buf[i] >= 'A' && buf[i] <= 'Z')
             buf[i] = (zbyte)(buf[i] + 32);
+    /* V3: text+1 .. text+1+len (the zero); V5: the length, then text */
+    mem_need_dyn(text, (zaddr)len + 2, "text buffer outside dynamic memory");
     if (version == 3) {
         for (i = 0; i < len; i++)
-            wb((zword)(text + 1 + i), buf[i]);
-        wb((zword)(text + 1 + len), 0);
+            DB((zaddr)text + 1 + i) = buf[i];
+        DB((zaddr)text + 1 + len) = 0;
     } else {
-        wb((zword)(text + 1), (zbyte)len);
+        DB((zaddr)text + 1) = (zbyte)len;
         for (i = 0; i < len; i++)
-            wb((zword)(text + 2 + i), buf[i]);
+            DB((zaddr)text + 2 + i) = buf[i];
     }
 
     if (t == 13) {

@@ -254,26 +254,29 @@ static zword lookup(zword dict, const zbyte *word, int n)
 void text_tokenise(zword text, zword parse, zword dict, int skip)
 {
     zbyte word[64];
-    zword nsep, start, end, p, max, count = 0;
+    zaddr start, end, p;        /* 32-bit: no wrap past $FFFF */
+    zword nsep, max, count = 0;
     int i, n;
 
     if (dict == 0)
         dict = DW(H_DICTIONARY);
     nsep = RB(dict);
     if (version == 3) {
-        start = (zword)(text + 1);
-        for (end = start; RB(end) != 0; end++)
+        start = (zaddr)text + 1;
+        for (end = start; end < 0x10000UL && RB(end) != 0; end++)
             if (end - start > 255)
                 break;
     } else {
-        start = (zword)(text + 2);
-        end = (zword)(start + RB((zword)(text + 1)));
+        start = (zaddr)text + 2;
+        end = start + RB((zaddr)text + 1);
     }
-    max = RB(parse);
+    mem_need_bytes(start, end - start, "text buffer past the end of memory");
+    mem_need_dyn(parse, 2, "parse buffer outside dynamic memory");
+    max = DB(parse);
     p = start;
     while (p < end && count < max) {
         zbyte c = RB(p);
-        zword wstart = p;
+        zaddr wstart = p;
         int sep = 0;
         if (c == ' ') {
             p++;
@@ -297,19 +300,21 @@ void text_tokenise(zword text, zword parse, zword dict, int skip)
                 p++;
             }
         }
-        n = p - wstart;
+        n = (int)(p - wstart);
         for (i = 0; i < n && i < (int)sizeof word; i++)
-            word[i] = RB((zword)(wstart + i));
+            word[i] = RB(wstart + i);
         {
-            zword e = lookup(dict, word, i), slot;
-            slot = (zword)(parse + 2 + 4 * count);
+            zword e = lookup(dict, word, i);
+            zaddr slot = (zaddr)parse + 2 + 4UL * count;
             if (!(skip && e == 0)) {
-                ww(slot, e);
-                wb((zword)(slot + 2), (zbyte)n);
-                wb((zword)(slot + 3), (zbyte)(wstart - text));
+                mem_need_dyn(slot, 4, "parse buffer overflows dynamic memory");
+                DB(slot) = (zbyte)(e >> 8);
+                DB(slot + 1) = (zbyte)e;
+                DB(slot + 2) = (zbyte)n;
+                DB(slot + 3) = (zbyte)(wstart - text);
             }
         }
         count++;
     }
-    wb((zword)(parse + 1), (zbyte)count);
+    DB((zaddr)parse + 1) = (zbyte)count;
 }

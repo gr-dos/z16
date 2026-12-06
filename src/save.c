@@ -562,8 +562,10 @@ static void aux_default(zword name, char *def)
 {
     int n = name ? RB(name) : 0, i, k = 0;
 
+    if (name)
+        mem_need_bytes(name, (zaddr)n + 1, "file name past the end of memory");
     for (i = 0; i < n && k < 12; i++) {
-        zbyte c = RB((zword)(name + 1 + i));
+        zbyte c = RB((zaddr)name + 1 + i);
         if (c > 32 && c < 127)
             def[k++] = (char)c;
     }
@@ -581,6 +583,7 @@ zword save_aux(zword table, zword bytes, zword name)
     zword i;
     int bad = 0;
 
+    mem_need_bytes(table, bytes, "save table past the end of memory");
     aux_default(name, def);
     if (!io_ask_filename("Save auxiliary file", def, fname, sizeof fname))
         return 0;
@@ -589,7 +592,7 @@ zword save_aux(zword table, zword bytes, zword name)
     if (fd < 0)
         return 0;
     for (i = 0; i < bytes && !bad; i++) {
-        zbyte b = RB((zword)(table + i));
+        zbyte b = RB((zaddr)table + i);
         bad = os_write(fd, &b, 1) != 1;
     }
     os_close(fd);
@@ -608,6 +611,7 @@ zword restore_aux(zword table, zword bytes, zword name)
     zword i;
     zbyte b;
 
+    mem_need_dyn(table, bytes, "restore table outside dynamic memory");
     aux_default(name, def);
     if (!io_ask_filename("Restore auxiliary file", def, fname, sizeof fname))
         return 0;
@@ -617,7 +621,7 @@ zword restore_aux(zword table, zword bytes, zword name)
     for (i = 0; i < bytes; i++) {
         if (os_read(fd, &b, 1) != 1)
             break;
-        wb((zword)(table + i), b);
+        DB((zaddr)table + i) = b;
     }
     os_close(fd);
     return i;

@@ -634,6 +634,110 @@ static void op_0(zbyte o)
     }
 }
 
+/* Table opcodes, kept out of op_var so that its register allocation
+ * (and so every VAR opcode) is not burdened by their range checks. */
+
+static void op_get_cursor(void)
+{
+    zword a = op[0];
+    int r, col;
+
+    out_flush();
+    scr_get_cursor(&r, &col);
+    mem_need_dyn(a, 4, "get_cursor array outside dynamic memory");
+    ww(a, (zword)r);
+    ww((zword)(a + 2), (zword)col);
+}
+
+static void op_scan_table(void)
+{
+    zword a = op[0], b = op[1], c = op[2];
+    zword form = nops > 3 ? op[3] : 0x82, len = form & 0x7F, i;
+    zaddr addr = b;         /* 32-bit: no wrap past $FFFF */
+    zword found = 0;
+
+    if (len == 0)
+        len = 1;            /* would never advance */
+    for (i = 0; i < c; i++) {
+        zword v;
+        mem_need_bytes(addr, (form & 0x80) ? 2 : 1,
+                       "scan_table past the end of memory");
+        v = (form & 0x80) ? rw(addr) : RB(addr);
+        if (v == a) {
+            found = (zword)addr;
+            break;
+        }
+        addr += len;
+    }
+    store(found);
+    branch(found != 0);
+}
+
+static void op_encode_text(void)
+{
+    zword a = op[0], b = op[1], c = op[2];
+    zbyte zs[10], out[6];
+    int i;
+
+    for (i = 0; i < 9 && i < (int)b; i++) {
+        zaddr at = (zaddr)a + c + i;
+        mem_need_bytes(at, 1, "encode_text past the end of memory");
+        zs[i] = RB(at);
+    }
+    text_encode(zs, i, out);
+    mem_need_dyn(op[3], 6, "encode_text buffer outside dynamic memory");
+    for (i = 0; i < 6; i++)
+        DB((zaddr)op[3] + i) = out[i];
+}
+
+static void op_copy_table(void)
+{
+    zword a = op[0], b = op[1], c = op[2];
+    short size = (short)c;
+    zaddr n = size < 0 ? (zaddr)(-(long)size) : (zaddr)size, i;
+
+    if (b == 0) {           /* zero the first table */
+        mem_need_dyn(a, n, "copy_table outside dynamic memory");
+        for (i = 0; i < n; i++)
+            DB((zaddr)a + i) = 0;
+        return;
+    }
+    mem_need_bytes(a, n, "copy_table past the end of memory");
+    mem_need_dyn(b, n, "copy_table outside dynamic memory");
+    if (size < 0 || b < a || b >= (zaddr)a + n) {
+        for (i = 0; i < n; i++)        /* forwards */
+            DB((zaddr)b + i) = RB((zaddr)a + i);
+    } else {
+        for (i = n; i-- > 0; )         /* backwards: overlapping */
+            DB((zaddr)b + i) = RB((zaddr)a + i);
+    }
+}
+
+static void op_print_table(void)
+{
+    zword a = op[0], b = op[1], c = op[2];
+    zword h = nops > 2 ? c : 1, skip = nops > 3 ? op[3] : 0, r, i;
+    int row, col;
+
+    out_flush();
+    scr_get_cursor(&row, &col);
+    for (r = 0; r < h; r++) {
+        if (r > 0) {
+            out_flush();
+            if (scr_window() == 1)
+                scr_set_cursor(row + r, col);
+            else
+                out_char(13);
+        }
+        mem_need_bytes(a, b, "print_table past the end of memory");
+        for (i = 0; i < b; i++, a++)
+            out_char(RB(a));
+        if ((zaddr)a + skip > 0xFFFFUL && r + 1 < h)
+            fatal_addr("print_table past the end of memory", a);
+        a = (zword)(a + skip);
+    }
+}
+
 static void op_var(zbyte o)
 {
     zword a = op[0], b = op[1], c = op[2];
@@ -680,15 +784,7 @@ static void op_var(zbyte o)
         out_flush();
         scr_set_cursor((short)a, (short)b);
         break;
-    case 16: {                                           /* get_cursor */
-        int r, col;
-        if (version < 4) illegal();
-        out_flush();
-        scr_get_cursor(&r, &col);
-        ww(a, (zword)r);
-        ww((zword)(a + 2), (zword)col);
-        break;
-    }
+    case 16: if (version < 4) illegal(); op_get_cursor(); break;
     case 17:                                             /* set_text_style */
         if (version < 4) illegal();
         out_flush();
@@ -709,24 +805,7 @@ static void op_var(zbyte o)
         if (version < 4) illegal();
         store(io_read_char(nops > 1 ? b : 0, nops > 2 ? c : 0));
         break;
-    case 23: {                                           /* scan_table */
-        zword form = nops > 3 ? op[3] : 0x82, len = form & 0x7F, i;
-        zword addr = b, found = 0;
-        if (version < 4) illegal();
-        if (len == 0)
-            len = 1;            /* would never advance */
-        for (i = 0; i < c; i++) {
-            zword v = (form & 0x80) ? rw(addr) : RB(addr);
-            if (v == a) {
-                found = addr;
-                break;
-            }
-            addr = (zword)(addr + len);
-        }
-        store(found);
-        branch(found != 0);
-        break;
-    }
+    case 23: if (version < 4) illegal(); op_scan_table(); break;
     case 24:                                             /* not */
         if (version < 5) illegal();
         store((zword)~a);
@@ -740,54 +819,9 @@ static void op_var(zbyte o)
         if (version < 5) illegal();
         text_tokenise(a, b, nops > 2 ? c : 0, nops > 3 ? op[3] != 0 : 0);
         break;
-    case 28: {                                           /* encode_text */
-        zbyte zs[10], out[6];
-        int i;
-        if (version < 5) illegal();
-        for (i = 0; i < 9 && i < (int)b; i++)
-            zs[i] = RB((zword)(a + c + i));
-        text_encode(zs, i, out);
-        for (i = 0; i < 6; i++)
-            wb((zword)(op[3] + i), out[i]);
-        break;
-    }
-    case 29: {                                           /* copy_table */
-        short size = (short)c;
-        zword i;
-        if (version < 5) illegal();
-        if (b == 0) {
-            for (i = 0; i < (zword)(size < 0 ? -size : size); i++)
-                wb((zword)(a + i), 0);
-        } else if (size < 0 || b < a || b >= a + (zword)size) {
-            zword n = (zword)(size < 0 ? -size : size);
-            for (i = 0; i < n; i++)
-                wb((zword)(b + i), RB((zword)(a + i)));
-        } else {
-            for (i = (zword)size; i-- > 0; )
-                wb((zword)(b + i), RB((zword)(a + i)));
-        }
-        break;
-    }
-    case 30: {                                           /* print_table */
-        zword h = nops > 2 ? c : 1, skip = nops > 3 ? op[3] : 0, r, i;
-        int row, col;
-        if (version < 5) illegal();
-        out_flush();
-        scr_get_cursor(&row, &col);
-        for (r = 0; r < h; r++) {
-            if (r > 0) {
-                out_flush();
-                if (scr_window() == 1)
-                    scr_set_cursor(row + r, col);
-                else
-                    out_char(13);
-            }
-            for (i = 0; i < b; i++, a++)
-                out_char(RB(a));
-            a = (zword)(a + skip);
-        }
-        break;
-    }
+    case 28: if (version < 5) illegal(); op_encode_text(); break;
+    case 29: if (version < 5) illegal(); op_copy_table(); break;
+    case 30: if (version < 5) illegal(); op_print_table(); break;
     case 31:                                             /* check_arg_count */
         if (version < 5) illegal();
         branch(nframes > 0 && a >= 1 && a <= 7 &&

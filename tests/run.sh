@@ -126,6 +126,10 @@ step badwrite z16 badwrite.z5 '<empty.txt'
 step divzero z16 divzero.z5 '<empty.txt'
 step pastend3 z16 pastend3.z3 '<empty.txt'
 step pastpg3 z16 pastpg3.z3 '<empty.txt'
+for c in o n r t e; do
+    printf '%s\r\nhello world\r\n' "$c" > wrap$c.in
+    step wrap$c z16 wrap5.z5 "<wrap$c.in"
+done
 step rbend5 z16 rbend5.z5 '<empty.txt'
 step rwend5 z16 rwend5.z5 '<empty.txt'
 step arith z16 arith.z5 '<empty.txt'
@@ -328,8 +332,9 @@ EOS
 for s in deep stackov underflw illegal3 badwrite divzero; do
     rc $s 3
 done
-for s in pastend3 pastpg3 rbend5 rwend5; do   # the messages: host.sh
-    rc $s 3
+for s in pastend3 pastpg3 rbend5 rwend5 wrapo wrapn wrapr wrapt wrape; do
+    rc $s 3                             # the messages: host.sh
+    check "$s: stopped before going on" sh -c "! grep -q survived $(out $s)"
 done
 has illegal3 "before"
 rc arith 0

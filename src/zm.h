@@ -101,6 +101,11 @@ zword rw(zaddr a);
 #define DW(a)  ((zword)(dyn[(zword)(a)] << 8 | dyn[(zword)((a) + 1)]))
 
 void wb(zword a, zbyte v);      /* checked writes to dynamic memory */
+/* Story-controlled ranges, checked with 32-bit arithmetic before any
+ * address is narrowed to 16 bits: fatal unless A..A+LEN-1 is in
+ * dynamic memory (to be written), or below $10000 (to be read). */
+void mem_need_dyn(zaddr a, zaddr len, const char *what);
+void mem_need_bytes(zaddr a, zaddr len, const char *what);
 void ww(zword a, zword v);
 
 extern void FAR *undo_block;    /* allocated by mem_open, or NULL */

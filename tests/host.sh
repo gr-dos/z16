@@ -146,6 +146,16 @@ run badwrite 3 empty badwrite.z5
 has badwrite "fatal error: write outside dynamic memory"
 run divzero 3 empty divzero.z5
 has divzero "fatal error: division by zero"
+# story-controlled buffers near $FFFF and the end of dynamic memory:
+# fatal before any write, never a 16-bit wrap into the header
+for t in o:"output stream 3 table outside" n:"output stream 3 table overflows" \
+         r:"text buffer outside" t:"parse buffer outside" e:"copy_table outside"; do
+    c=${t%%:*}
+    printf '%s\nhello world\n' "$c" > wrap-$c.in
+    run wrap-$c 3 wrap-$c.in wrap5.z5
+    has wrap-$c "${t#*:} dynamic memory"
+done
+
 # the last page: nothing past the story's length is read or executed
 for f in pastend3.z3 pastpg3.z3 rbend5.z5 rwend5.z5; do
     for c in 64 0; do
