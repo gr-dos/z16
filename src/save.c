@@ -1,13 +1,17 @@
 /*
  * save.c - Quetzal save files, undo, auxiliary save/restore
  *
- * Saves are Quetzal 1.4 IFZS files (IFhd, CMem, Stks).  A save is
- * written to a temporary file in the target's directory and renamed
- * over the target only once complete, so a full disk never destroys an
- * existing save.  A restore checks the whole file (story identity,
- * memory size, frames and stack bounds) before changing anything, then
- * applies it in a second pass; a file that fails the checks leaves the
- * game as it was.
+ * Saves are Quetzal 1.4 IFZS files (IFhd, CMem, Stks).  A save (and
+ * an auxiliary file) is written to a new temporary file in the
+ * target's directory, created exclusively under a unique 8.3 name, and
+ * replaces the target only once it is complete and closed: the old
+ * file is renamed to a backup, the new one renamed into place, and the
+ * backup deleted; if the second rename fails the backup is renamed
+ * back, and if even that fails both files are kept and named.  So a
+ * full disk, a write, close or rename error never loses the old file.
+ * A restore checks the whole file (story identity, memory size, frames
+ * and stack bounds) before changing anything, then applies it in a
+ * second pass; a file that fails the checks leaves the game as it was.
  */
 
 #include <string.h>
@@ -132,16 +136,133 @@ static int ask(const char *prompt, const char *ext, char *name)
     return 1;
 }
 
-/* The temporary file beside NAME. */
-static void temp_name(const char *name, char *tmp)
+/* ---- replacing a file safely -------------------------------------- */
+
+#define NAME_MAX_LEN 80         /* path buffers, with the zero */
+#define TRIES 100
+
+/* Length of NAME's directory part (up to its last \, / or :). */
+static unsigned dir_len(const char *name)
 {
-    int i, dir = 0;
+    unsigned i, dir = 0;
 
     for (i = 0; name[i]; i++)
         if (name[i] == '\\' || name[i] == '/' || name[i] == ':')
             dir = i + 1;
-    memcpy(tmp, name, (unsigned)dir);
-    strcpy(tmp + dir, "Z16SAVE.$$$");
+    return dir;
+}
+
+/* OUT := NAME's directory, then PREFIX (4 letters), N in hex, ".$$$":
+ * an 8.3 name.  0 if it would not fit. */
+static int side_name(const char *name, const char *prefix, unsigned n,
+                     char *out)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    unsigned dir = dir_len(name), i;
+
+    if (dir + 13 > NAME_MAX_LEN)
+        return 0;
+    memcpy(out, name, dir);
+    memcpy(out + dir, prefix, 4);
+    for (i = 0; i < 4; i++)
+        out[dir + 4 + i] = hex[(n >> (12 - 4 * i)) & 15];
+    strcpy(out + dir + 8, ".$$$");
+    return 1;
+}
+
+static void message2(const char *a, const char *b, const char *c)
+{
+    scr_message(a);
+    scr_message(b);
+    scr_message(c);
+}
+
+/*
+ * Creates a new temporary file beside NAME, never an existing one: its
+ * name in TMP, its handle returned, or -1 (with a message).  A name
+ * that turns out to be another name for NAME itself (DOS truncates
+ * names to 8.3) is skipped.
+ */
+static int temp_create(const char *name, char *tmp)
+{
+    int had = os_exists(name), fd;
+    unsigned n;
+
+    for (n = 0; n < TRIES; n++) {
+        if (!side_name(name, "Z16S", n, tmp)) {
+            scr_message("[The file name is too long.]\r");
+            return -1;
+        }
+        if (os_exists(tmp))
+            continue;
+        fd = os_open(tmp, OS_CREATE_NEW);
+        if (fd < 0)
+            continue;
+        if (!had && os_exists(name)) {  /* TMP is NAME */
+            os_close(fd);
+            os_remove(tmp);
+            continue;
+        }
+        return fd;
+    }
+    scr_message("[Cannot create a temporary file.]\r");
+    return -1;
+}
+
+/*
+ * Closes FD, the complete new file TMP (WERR: a write failed), and puts
+ * it in place of NAME, keeping the old NAME on any failure.  1 if NAME
+ * is now the new file.
+ */
+static int replace_file(int fd, int werr, const char *tmp, const char *name)
+{
+    char bak[NAME_MAX_LEN];
+    unsigned n;
+
+    if (os_close(fd) != 0)
+        werr = 1;
+    if (werr) {
+        os_remove(tmp);
+        scr_message("[Save failed: disk full or write error.]\r");
+        return 0;
+    }
+    if (!os_exists(name)) {
+        if (os_rename(tmp, name) == 0)
+            return 1;
+        os_remove(tmp);
+        scr_message("[Save failed: cannot rename the new file.]\r");
+        return 0;
+    }
+    /* the old file becomes a backup, under a name not in use */
+    for (n = 0; ; n++) {
+        if (n == TRIES || !side_name(name, "Z16B", n, bak)) {
+            os_remove(tmp);
+            scr_message("[Save failed: cannot move the old file aside.]\r");
+            return 0;
+        }
+        if (os_exists(bak))
+            continue;
+        if (os_rename(name, bak) == 0)
+            break;
+        if (!os_exists(bak)) {          /* not a name clash: give up */
+            os_remove(tmp);
+            scr_message("[Save failed: cannot move the old file aside.]\r");
+            return 0;
+        }
+    }
+    if (os_rename(tmp, name) != 0) {
+        if (os_rename(bak, name) == 0) {
+            os_remove(tmp);
+            scr_message("[Save failed: cannot rename the new file.]\r");
+        } else {                        /* keep both, and say where */
+            message2("[Save failed: the old file is now ", bak, ",");
+            message2(" the new one ", tmp, ".]\r");
+        }
+        return 0;
+    }
+    if (os_remove(bak) != 0)
+        message2("[Saved; the old file is left as ", bak, ".]\r");
+    return 1;
 }
 
 /* ---- save -------------------------------------------------------- */
@@ -210,7 +331,7 @@ static void w_stks(void)
 
 int save_game(zaddr resume)
 {
-    char name[80], tmp[80];
+    char name[NAME_MAX_LEN], tmp[NAME_MAX_LEN];
     unsigned long form_at, len_at, start;
     unsigned i;
 
@@ -219,12 +340,9 @@ int save_game(zaddr resume)
             return 0;           /* cannot be represented in Quetzal */
     if (!ask("Save to file", ".SAV", name))
         return 0;
-    temp_name(name, tmp);
-    wfd = os_open(tmp, OS_CREATE);
-    if (wfd < 0) {
-        scr_message("[Cannot create the save file.]\r");
+    wfd = temp_create(name, tmp);
+    if (wfd < 0)
         return 0;
-    }
     wn = 0;
     werr = 0;
     wpos = 0;
@@ -263,21 +381,8 @@ int save_game(zaddr resume)
 
     w_patch(form_at, wpos - 8);
     w_flush();
-    os_close(wfd);
-    if (werr) {
-        os_remove(tmp);
-        scr_message("[Save failed: disk full or write error.]\r");
+    if (!replace_file(wfd, werr, tmp, name))
         return 0;
-    }
-    if (os_exists(name) && os_remove(name) != 0) {
-        os_remove(tmp);
-        scr_message("[Cannot replace the old save file.]\r");
-        return 0;
-    }
-    if (os_rename(tmp, name) != 0) {
-        scr_message("[Cannot rename the save file.]\r");
-        return 0;
-    }
     strcpy(save_name, name);
     return 1;
 }
@@ -578,7 +683,7 @@ static void aux_default(zword name, char *def)
 
 zword save_aux(zword table, zword bytes, zword name)
 {
-    char def[16], fname[80], tmp[80];
+    char def[16], fname[NAME_MAX_LEN], tmp[NAME_MAX_LEN];
     int fd;
     zword i;
     int bad = 0;
@@ -587,26 +692,19 @@ zword save_aux(zword table, zword bytes, zword name)
     aux_default(name, def);
     if (!io_ask_filename("Save auxiliary file", def, fname, sizeof fname))
         return 0;
-    temp_name(fname, tmp);
-    fd = os_open(tmp, OS_CREATE);
+    fd = temp_create(fname, tmp);
     if (fd < 0)
         return 0;
     for (i = 0; i < bytes && !bad; i++) {
         zbyte b = RB((zaddr)table + i);
         bad = os_write(fd, &b, 1) != 1;
     }
-    os_close(fd);
-    if (bad || (os_exists(fname) && os_remove(fname) != 0) ||
-        os_rename(tmp, fname) != 0) {
-        os_remove(tmp);
-        return 0;
-    }
-    return 1;
+    return (zword)replace_file(fd, bad, tmp, fname);
 }
 
 zword restore_aux(zword table, zword bytes, zword name)
 {
-    char def[16], fname[80];
+    char def[16], fname[NAME_MAX_LEN];
     int fd;
     zword i;
     zbyte b;

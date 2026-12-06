@@ -197,6 +197,20 @@ step zsave z16 -s 7 zork1.z3 '<zs1.in'
 step zrestore z16 -s 7 zork1.z3 '<zs2.in'
 step zjunk z16 -s 7 zork1.z3 '<zs3.in'
 step zforeign z16 -s 7 zork1.z3 '<zs4.in'
+# replacing a save: beside unrelated files with the old fixed temporary
+# name and the first temporary and backup names, none overwritten; a
+# name DOS truncates to a temporary name (Z16S00011 is Z16S0001)
+for f in 'Z16SAVE.$$$' 'Z16S0000.$$$' 'Z16B0000.$$$'; do
+    printf 'unrelated\r\n' > "$f"
+done
+printf 'open mailbox\r\ntake leaflet\r\nnorth\r\nsave\r\nZ1.SAV\r\n' > zs5.in
+printf 'restore\r\nZ1.SAV\r\nlook\r\n' > zs6.in
+printf 'open mailbox\r\ntake leaflet\r\nsave\r\nZ16S00011.$$$\r\n' > zs7.in
+printf 'restore\r\nZ16S0001.$$$\r\ninventory\r\n' > zs8.in
+step zresave z16 -s 7 zork1.z3 '<zs5.in'
+step zrerest z16 -s 7 zork1.z3 '<zs6.in'
+step zalias z16 -s 7 zork1.z3 '<zs7.in'
+step zalias2 z16 -s 7 zork1.z3 '<zs8.in'
 
 # ---- low conventional memory (eat KB: leave only KB KiB free) ----
 printf 'no\r\n\r\nz\r\n' > p.in
@@ -443,7 +457,6 @@ has undof "restore failed"
 has undof "undo ok"
 has save5 "restored g0 11 stack 77"
 check "save5: Quetzal file" sh -c "head -c 12 T1.SAV | tail -c 4 | grep -q IFZS"
-check "save5: no temporary file" [ ! -f 'Z16SAVE.$$$' ]
 rc zsave 0
 check "zork1: restored inventory" sh -c "tr -d '\r' < $(out zsave) | sed -n '/^>inventory/,/^>/p' | grep -q leaflet"
 check "zork1: restored room" sh -c "tr -d '\r' < $(out zsave) | sed -n '/^>look/,\$p' | grep -q 'West of House'"
@@ -455,6 +468,17 @@ for s in zjunk zforeign; do
     check "$s: game unchanged" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
 done
 has zforeign "different story"
+rc zresave 0
+rc zrerest 0
+check "zork1: save replaced, restored" sh -c "tr -d '\r' < $(out zrerest) | sed -n '/^>look/,\$p' | grep -q 'North of House'"
+rc zalias 0
+rc zalias2 0
+check "zork1: save to a name truncated to a temporary name" sh -c "tr -d '\r' < $(out zalias2) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
+for f in 'Z16SAVE.$$$' 'Z16S0000.$$$' 'Z16B0000.$$$'; do
+    check "save: unrelated $f untouched" sh -c "tr -d '\r' < '$f' | grep -qx unrelated"
+done
+check "save: no temporary or backup files left" \
+    [ "$(ls | grep -ci '^z16[sb]')" = 4 ]
 
 # low memory: refused cleanly, or a smaller cache
 rc lowmem 2

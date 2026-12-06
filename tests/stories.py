@@ -552,6 +552,29 @@ def wrap5():
     return bytes(data)
 
 
+def aux5():
+    """V5 auxiliary save of an 8-byte table, then its restore into
+    another table, printed (F1, F2)."""
+    s = Story(5)
+    tab = s.array(b'ABCDEFGH')
+    tab2 = s.array(bytes(8))
+    name = s.array(bytes([8]) + b'TEST.AUX')
+    m = s.routine('main')
+    m.op('save', tab, 8, name, store=G(1))
+    m.op('print', text='aux save ')
+    m.op('print_num', G(1))
+    m.op('new_line')
+    m.op('restore', tab2, 8, name, store=G(2))
+    m.op('print', text='aux restore ')
+    m.op('print_num', G(2))
+    m.op('print', text=' ')
+    m.op('print_table', tab2, 8, 1, 0)
+    m.op('new_line')
+    m.op('quit')
+    s.main = m
+    return s
+
+
 def set_length(data, n, v):
     """DATA cut to N bytes, with the header's file length saying so."""
     unit = 2 if v == 3 else 4
@@ -633,6 +656,7 @@ def main():
         'tables.z5': tables(),
         'preload.z5': preload(),
         'undo5.z5': undo5(),
+        'aux5.z5': aux5(),
     }
     for name, s in stories.items():
         fix_dangling(s)

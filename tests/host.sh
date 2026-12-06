@@ -310,7 +310,7 @@ run save5 0 save5.in save5.z5
 has save5 "save result 1"
 has save5 "restored g0 11 stack 77"
 check "save5: Quetzal file" sh -c "head -c 12 T1.SAV | tail -c 4 | grep -q IFZS"
-check "save5: no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
+check "save5: no temporary file" sh -c "! ls | grep -q '^Z16[SB]'"
 
 # Zork I: save, change the game, restore, and restore in a new session.
 printf 'open mailbox\ntake leaflet\nsave\nZ1.SAV\nnorth\ndrop leaflet\nrestore\nZ1.SAV\ninventory\nlook\n' > zs1.in
@@ -340,13 +340,63 @@ done
 has restore-T1 "different story"
 has restore-NOSUCH "cannot open"
 
-# A save that cannot be written keeps the old file.
-cp Z1.SAV KEEP.SAV
+# Replacing a save never loses the old one: a full disk, a failed close,
+# a failed rename (and its rollback) are injected (os_host.c), in a
+# directory of their own so that leftover files show.
+mkdir safe && cd safe || exit 2
+cp ../Z1.SAV OLD.SAV
+others() { ls | grep -v -e '^OLD\.SAV$' -e '^KEEP' -e '\.in$' -e '\.out$' -e '\.err$'; }
 printf 'save\nKEEP.SAV\n' > keep.in
-Z16_HOST_WRITE_FAIL=1 run save-fail 0 keep.in -s 7 zork1.z3
-has save-fail "Save failed"
-check "failed save keeps the old file" cmp -s Z1.SAV KEEP.SAV
-check "failed save leaves no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
+for f in WRITE_FAIL FAIL_CLOSE FAIL_RENAME=1 FAIL_RENAME=2; do
+    cp OLD.SAV KEEP.SAV
+    case $f in *=*) e="Z16_HOST_$f" ;; *) e="Z16_HOST_$f=1" ;; esac
+    env "$e" "$z16" -s 7 ../zork1.z3 < keep.in > fail-$f.out 2> fail-$f.err
+    check "save, $f: status 0" [ $? = 0 ]
+    check "save, $f: reported" grep -q 'Save failed' fail-$f.out
+    check "save, $f: old file kept" cmp -s OLD.SAV KEEP.SAV
+    check "save, $f: nothing left over" [ -z "$(others)" ]
+done
+# the rollback fails too: both files kept, and named
+cp OLD.SAV KEEP.SAV
+Z16_HOST_FAIL_RENAME=2,3 "$z16" -s 7 ../zork1.z3 < keep.in > fail-both.out 2>&1
+check "save, rollback failed: both named" grep -q 'old file is now Z16B0000.\$\$\$, the new one Z16S0000.\$\$\$' fail-both.out
+check "save, rollback failed: old file kept" cmp -s OLD.SAV 'Z16B0000.$$$'
+check "save, rollback failed: new file kept" sh -c "head -c 12 'Z16S0000.\$\$\$' | tail -c 4 | grep -q IFZS"
+rm -f 'Z16B0000.$$$' 'Z16S0000.$$$' KEEP.SAV
+# names in use are never overwritten: unrelated files with the
+# temporary and backup names, and a save named like a temporary file
+printf 'unrelated\n' > 'Z16S0000.$$$'
+printf 'unrelated\n' > 'Z16B0000.$$$'
+printf 'unrelated\n' > 'Z16SAVE.$$$'           # 0.01's fixed name
+cp OLD.SAV KEEP.SAV
+"$z16" -s 7 ../zork1.z3 < keep.in > clash.out 2>&1
+check "save beside files of its temporary names: saved" sh -c "! cmp -s OLD.SAV KEEP.SAV && head -c 12 KEEP.SAV | tail -c 4 | grep -q IFZS"
+check "save: unrelated files untouched" sh -c "grep -qx unrelated 'Z16S0000.\$\$\$' && grep -qx unrelated 'Z16B0000.\$\$\$' && grep -qx unrelated 'Z16SAVE.\$\$\$'"
+check "save: nothing else left over" [ "$(others | wc -l)" = 3 ]
+rm -f 'Z16S0000.$$$' 'Z16B0000.$$$' 'Z16SAVE.$$$' KEEP.SAV
+printf 'save\nZ16S0000.$$$\nrestore\nZ16S0000.$$$\ninventory\n' > alias.in
+printf 'open mailbox\ntake leaflet\n' | cat - alias.in > alias2.in
+"$z16" -s 7 ../zork1.z3 < alias2.in > alias.out 2>&1
+check "save named like its temporary file: restores" sh -c "sed -n '/^>inventory/,\$p' alias.out | grep -q leaflet"
+check "save named like its temporary file: one file" [ "$(others)" = 'Z16S0000.$$$' ]
+rm -f 'Z16S0000.$$$'
+# a directory too long for the temporary name is refused, not truncated
+long=$(printf 'd%.0s' $(seq 70))/X.SAV
+printf 'save\n%s\n' "$long" > long.in
+"$z16" -s 7 ../zork1.z3 < long.in > long.out 2>&1
+check "save: too long a path refused" grep -q 'file name is too long' long.out
+# auxiliary files (V5 save/restore with a table) go the same way
+printf 'TEST.AUX\nTEST.AUX\n' > aux.in
+"$z16" ../aux5.z5 < aux.in > aux.out 2>&1
+check "aux save and restore" grep -q 'aux restore 8 ABCDEFGH' aux.out
+cp TEST.AUX AUXOLD
+for f in FAIL_CLOSE FAIL_RENAME=2; do
+    case $f in *=*) e="Z16_HOST_$f" ;; *) e="Z16_HOST_$f=1" ;; esac
+    env "$e" "$z16" ../aux5.z5 < aux.in > auxf.out 2>&1
+    check "aux save, $f: failed" grep -q 'aux save 0' auxf.out
+    check "aux save, $f: old file kept" cmp -s AUXOLD TEST.AUX
+done
+cd .. || exit 2
 
 # Quetzal interoperability with frotz (dfrotz, its dumb interface):
 # saves cross both ways, V3 and V5, and play resumes where it was.
