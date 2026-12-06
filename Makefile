@@ -4,6 +4,8 @@
 #   make LIBC16_ROOT=../libc16   use a libc16 checkout built with its make
 #   make test                    DOS tests under DOSBox-X (tests/run.sh)
 #   make host                    host (gcc) build for VM tests, build/host/z16
+#   make test-host               VM tests with the host build (tests/host.sh)
+#   make fixtures                fetch the pinned test stories
 #   make clean
 #
 # z16.exe is compiled and linked against libc16 only (its ABI is in
@@ -65,11 +67,18 @@ build/host/z16: $(HOST_SRC:%=src/%.c) $(HDRS) VERSION
 
 host: build/host/z16
 
-test: z16.exe
+# Third-party stories the tests play, pinned by SHA-256.
+fixtures:
+	scripts/fetch-fixtures build/fixtures
+
+test: z16.exe fixtures
 	sh tests/run.sh $(CURDIR)/z16.exe
+
+test-host: build/host/z16 fixtures
+	sh tests/host.sh $(CURDIR)/build/host/z16
 
 clean:
 	rm -f *.o *.obj *.err *.map z16.exe
 	rm -rf build/obj build/host
 
-.PHONY: host test clean
+.PHONY: host fixtures test test-host clean

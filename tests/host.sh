@@ -1,0 +1,310 @@
+#!/bin/sh
+#
+# Host-build tests: the interpreter built with the host compiler
+# (make host), so the VM is checked quickly and in depth before the
+# DOS tests (tests/run.sh) check z16.exe itself on an emulated 8086.
+#
+# Needs python3 (tests/stories.py builds the diagnostic stories) and
+# the fixtures of scripts/fetch-fixtures in build/fixtures.
+#
+# Usage: tests/host.sh [path/to/host/z16]
+# Environment: KEEP=1 keeps the work directory; Z16_FIXTURES.
+
+set -u
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+z16=${1:-$top/build/host/z16}
+fx=${Z16_FIXTURES:-$top/build/fixtures}
+
+[ -x "$z16" ] || { echo "$z16 not found" >&2; exit 2; }
+[ -f "$fx/zork1.z3" ] || { echo "fixtures missing: run scripts/fetch-fixtures" >&2; exit 2; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/hostz16.XXXXXX")
+pass=0
+fail=0
+LC_ALL=C
+export LC_ALL
+cd "$work" || exit 2
+python3 "$top/tests/stories.py" "$work" || exit 2
+cp "$fx"/*.z3 "$fx"/*.z5 .
+
+ok()     { pass=$((pass + 1)); }
+not_ok() { echo "FAIL: $*"; fail=$((fail + 1)); }
+
+# check NAME COMMAND...
+check() {
+    name=$1
+    shift
+    if "$@"; then ok; else not_ok "$name"; fi
+}
+
+# run NAME STATUS STDIN-FILE Z16-ARGS...: output in NAME.out, NAME.err
+run() {
+    name=$1 want=$2 input=$3
+    shift 3
+    timeout 120 "$z16" "$@" < "$input" > "$name.out" 2> "$name.err"
+    got=$?
+    if [ "$got" = "$want" ]; then
+        ok
+    else
+        not_ok "$name: exit status $got, expected $want"
+        sed 's/^/    /' "$name.err" | head -5
+    fi
+}
+
+# has NAME TEXT: NAME.out (or .err) contains TEXT
+has() {
+    if grep -qF -- "$2" "$1.out" "$1.err" 2>/dev/null; then
+        ok
+    else
+        not_ok "$1: no '$2'"
+    fi
+}
+
+# same NAME EXPECTED-TEXT: the whole output, ignoring trailing spaces
+same() {
+    printf '%s\n' "$2" | sed 's/ *$//' > "$1.want"
+    sed 's/ *$//' "$1.out" > "$1.got"
+    if cmp -s "$1.want" "$1.got"; then
+        ok
+    else
+        not_ok "$1: output differs"
+        diff "$1.want" "$1.got" | head -20 | sed 's/^/    /'
+    fi
+}
+
+: > empty
+
+# ------------------------------------------------------------------
+# command line
+
+run help 0 empty --help
+has help "Usage: z16"
+run version 0 empty --version
+same version "z16 (dos-z16) $(cat "$top/VERSION")"
+run badopt 1 empty --bogus
+run nostory 1 empty
+run twostories 1 empty a.z5 b.z5
+run badnum 1 empty -c x hello5.z5
+run nokeys 1 empty -k nosuch.key hello5.z5
+
+# ------------------------------------------------------------------
+# stories that cannot be loaded: exit status 2 and a reason
+
+run missing 2 empty nosuch.z5
+has missing "cannot open story file"
+run empty 2 empty empty.z5
+has empty "too short"
+run tiny 2 empty tiny.z5
+has tiny "too short"
+run trunc 2 empty trunc.z5
+has trunc "truncated"
+run ver6 2 empty ver6.z5
+has ver6 "Version 6 (graphical) stories are not supported"
+run ver4 2 empty ver4.z5
+has ver4 "unsupported Z-machine version 4"
+run ver8 2 empty ver8.z5
+has ver8 "unsupported Z-machine version 8"
+run ver0 2 empty ver0.z5
+has ver0 "not a Z-machine story file"
+run badstat 2 empty badstat.z5
+has badstat "static memory base"
+run badglob 2 empty badglob.z5
+has badglob "outside dynamic memory"
+
+# ------------------------------------------------------------------
+# diagnostic stories (tests/stories.py)
+
+run hello3 0 empty hello3.z3
+same hello3 "Hello from a V3 story."
+run hello5 0 empty hello5.z5
+same hello5 "Hello from a V5 story."
+run recurse 0 empty recurse.z5
+same recurse "100"
+run deep 3 empty deep.z5
+has deep "fatal error: too many nested calls"
+run stackov 3 empty stackov.z5
+has stackov "fatal error: stack overflow"
+run underflw 3 empty underflw.z5
+has underflw "fatal error: stack underflow"
+run illegal3 3 empty illegal3.z3
+has illegal3 "fatal error: illegal opcode"
+has illegal3 "before"
+run v5op 3 empty v5op.z3
+has v5op "fatal error: illegal opcode"
+run badwrite 3 empty badwrite.z5
+has badwrite "fatal error: write outside dynamic memory"
+run divzero 3 empty divzero.z5
+has divzero "fatal error: division by zero"
+run arith 0 empty arith.z5
+same arith "-32768 0
+-32768 0
+-16384 0
+-3 1
+-3 -1
+3 -1
+-32767 0"
+run objects3 0 empty objects3.z3
+same objects3 "box 1 3 0
+5 7 0 4 4 3 0
+999 3 2 0 0 "
+run objects5 0 empty objects5.z5
+cmp -s objects3.out objects5.out && ok || not_ok "objects5 differs from objects3"
+run tables 0 empty tables.z5
+same tables "4
+ABCD
+EFGH
+8"
+for c in 64 0; do
+    for v in 3 5; do
+        run big$v-c$c 0 empty -c $c big$v.z$v
+        has big$v-c$c "5005"
+        has big$v-c$c "-257"
+        has big$v-c$c "verify ok"
+    done
+done
+
+# ------------------------------------------------------------------
+# third-party test suites
+
+run czech 0 empty czech.z5
+has czech "Passed: 406, Failed: 0"
+echo all > all.in
+run praxix 0 all.in -u 2 praxix.z5
+has praxix "All tests passed."
+run praxix-1undo 0 all.in praxix.z5
+has praxix-1undo "2 tests failed overall: multiundo (2)."
+run praxix-noundo 0 all.in -u 0 praxix.z5
+has praxix-noundo "Interpreter claims to not support undo."
+has praxix-noundo "All tests passed."
+
+# ------------------------------------------------------------------
+# input, windows and the status line (screen mode, -k and -S)
+
+printf 'a\033\110\nhello world\nfoo\033\073\001\001' > input.keys
+run input 0 empty -k input.keys -S input.scr input.z5
+python3 "$top/tests/screen.py" input.scr > input.out
+has input "char 97"
+has input "char 129"
+has input "char 13"
+has input "term 13 words 2 first known"
+has input "term 133 words 1 first"
+has input "[tick][tick]"
+has input "timed term 0 ticks 2"
+
+printf 'x' > any.keys
+cell() { python3 "$top/tests/screen.py" "$1" 80 --cell "$2" "$3"; }
+row()  { python3 "$top/tests/screen.py" "$1" 80 --row "$2"; }
+run windows 0 empty -k any.keys -S win.scr windows.z5
+check "windows: reverse upper window" [ "$(cell win.scr 0 0)" = 71 ]
+check "windows: erase in blue" [ "$(cell win.scr 0 40)" = 17 ]
+check "windows: upper text" [ "$(row win.scr 0)" = UPPER-REVERSE ]
+check "windows: set_cursor" [ "$(row win.scr 2 | sed 's/^ *//')" = WRAPS-NOT ]
+check "windows: erase_line" [ -z "$(row win.scr 1)" ]
+check "windows: red" [ "$(cell win.scr 21 0)" = 04 ]
+check "windows: yellow on green" [ "$(cell win.scr 22 0)" = 2E ]
+check "windows: italic plain in colour" [ "$(cell win.scr 23 0)" = 07 ]
+run windows-mono 0 empty -m -k any.keys -S winm.scr windows.z5
+check "mono: reverse" [ "$(cell winm.scr 0 0)" = 70 ]
+check "mono: no colour" [ "$(cell winm.scr 21 0)" = 07 ]
+check "mono: italic underlined" [ "$(cell winm.scr 23 0)" = 01 ]
+
+printf 'open mailbox\n' > z1.keys
+run zork1-status 0 empty -k z1.keys -S z1.scr zork1.z3
+check "V3 status line location" \
+    sh -c "python3 '$top/tests/screen.py' z1.scr 80 --row 0 | grep -q '^ West of House .*Score: 0  Moves: 1'"
+check "V3 status line reverse" [ "$(cell z1.scr 0 5)" = 70 ]
+check "V3 lower window text" \
+    sh -c "python3 '$top/tests/screen.py' z1.scr | grep -q 'reveals a leaflet'"
+
+# ------------------------------------------------------------------
+# save and restore
+
+printf 'T1.SAV\nT1.SAV\n' > save5.in
+run save5 0 save5.in save5.z5
+has save5 "save result 1"
+has save5 "restored g0 11 stack 77"
+check "save5: Quetzal file" sh -c "head -c 12 T1.SAV | tail -c 4 | grep -q IFZS"
+check "save5: no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
+
+# Zork I: save, change the game, restore, and restore in a new session.
+printf 'open mailbox\ntake leaflet\nsave\nZ1.SAV\nnorth\ndrop leaflet\nrestore\nZ1.SAV\ninventory\nlook\n' > zs1.in
+run zork1-save 0 zs1.in -s 7 zork1.z3
+has zork1-save "Ok."
+has zork1-save "Ok."
+check "zork1: restored inventory" sh -c "sed -n '/^>inventory/,/^>/p' zork1-save.out | grep -q leaflet"
+check "zork1: restored room" sh -c "sed -n '/^>look/,\$p' zork1-save.out | grep -q 'West of House'"
+printf 'restore\nZ1.SAV\ninventory\n' > zs2.in
+run zork1-restore 0 zs2.in -s 7 zork1.z3
+check "zork1: restore in a new session" sh -c "sed -n '/^>inventory/,/^>/p' zork1-restore.out | grep -q leaflet"
+
+# Bad save files leave the game as it was.
+head -c 60 Z1.SAV > TRUNC.SAV
+printf 'not a save file at all, just text\n' > JUNK.SAV
+cp Z1.SAV FLIP.SAV
+printf '\377\377\377\377' | dd of=FLIP.SAV bs=1 seek=22 conv=notrunc 2>/dev/null
+for bad in TRUNC JUNK FLIP T1 NOSUCH; do
+    printf 'take leaflet\nrestore\n%s.SAV\ninventory\n' $bad > bad.in
+    printf 'open mailbox\n' > bad0.in
+    cat bad0.in bad.in > bad2.in
+    run restore-$bad 0 bad2.in -s 7 zork1.z3
+    has restore-$bad "[Restore failed:"
+    check "restore-$bad: game unchanged" \
+        sh -c "sed -n '/^>inventory/,\$p' restore-$bad.out | grep -q 'A leaflet'"
+done
+has restore-T1 "different story"
+has restore-NOSUCH "cannot open"
+
+# A save that cannot be written keeps the old file.
+cp Z1.SAV KEEP.SAV
+printf 'save\nKEEP.SAV\n' > keep.in
+Z16_HOST_WRITE_FAIL=1 run save-fail 0 keep.in -s 7 zork1.z3
+has save-fail "Save failed"
+check "failed save keeps the old file" cmp -s Z1.SAV KEEP.SAV
+check "failed save leaves no temporary file" [ ! -f Z16SAVE.\$\$\$ ]
+
+# ------------------------------------------------------------------
+# memory: low conventional memory, cache sizes
+
+Z16_HOST_FARMAX=8000 run lowmem 2 empty photopia.z5
+has lowmem "not enough memory"
+Z16_HOST_FARMAX=24000 run smallmem 0 empty -u 0 photopia.z5
+has smallmem "instructions"
+
+# ------------------------------------------------------------------
+# complete games (tests/walkthroughs): the end must be reached, and
+# with the smallest cache the transcript must be identical
+
+for w in "$top"/tests/walkthroughs/*.txt; do
+    [ -f "$w" ] || continue
+    name=$(basename "$w" .txt)
+    story=$(ls "$name".z? 2>/dev/null | head -1)
+    [ -n "$story" ] || { not_ok "$name: no story"; continue; }
+    seed=$(sed -n 's/^# seed: *//p' "$w")
+    grep -v '^#' "$w" > "$name.in"
+    run walk-$name 0 "$name.in" -s "${seed:-1}" "$story"
+    sed -n 's/^# expect: *//p' "$w" | while IFS= read -r phrase; do
+        if grep -qF -- "$phrase" "walk-$name.out"; then
+            echo ok
+        else
+            echo "FAIL: walk-$name: no '$phrase'"
+        fi
+    done > "walk-$name.chk"
+    pass=$((pass + $(grep -c '^ok' "walk-$name.chk")))
+    nf=$(grep -c '^FAIL' "walk-$name.chk")
+    [ "$nf" -gt 0 ] && grep '^FAIL' "walk-$name.chk"
+    fail=$((fail + nf))
+    run walk-$name-c0 0 "$name.in" -c 0 -s "${seed:-1}" "$story"
+    check "walk-$name: same with the smallest cache" \
+        cmp -s "walk-$name.out" "walk-$name-c0.out"
+done
+
+# ------------------------------------------------------------------
+
+echo "$pass passed, $fail failed"
+if [ "$fail" -ne 0 ] || [ "${KEEP:-0}" = 1 ]; then
+    echo "work directory: $work"
+else
+    rm -rf "$work"
+fi
+[ "$fail" -eq 0 ]
