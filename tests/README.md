@@ -4,6 +4,10 @@
     make test         # tests/run.sh: z16.exe under DOSBox-X as an 8086
 
 Both fetch the fixtures first (`make fixtures`) and need `python3`.
+`host.sh` also checks that Quetzal saves cross both ways between z16
+and frotz (`dfrotz`, from the distribution's `frotz` package; `DFROTZ=`
+to choose another); it skips that without dfrotz unless
+`Z16_INTEROP=1`, which CI sets.
 `make test` also needs `dosbox-x`; it runs z16.exe on an emulated 8086
 (`cputype=8086`), as a CGA machine and as a Hercules (monochrome)
 machine. `KEEP=1` keeps a suite's work directory; `Z16_WALK=0` skips

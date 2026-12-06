@@ -77,7 +77,8 @@ walkthroughs (`tests/README.md`).
 
 `save` asks for a file name, offering `STORY.SAV` (the story's name)
 or the last name used; type a name or press Enter. Saves are standard
-Quetzal (IFZS) files, the format other interpreters use, holding the
+Quetzal (IFZS) files, the format other interpreters use (the tests
+check that saves cross both ways with frotz 2.55), holding the
 story's release, serial number and checksum: restoring a save made for
 a different story is refused.
 
@@ -249,9 +250,6 @@ none of which is committed here.
   IBM CGA.
 - Timed input reads the BIOS tick count, which restarts at midnight; a
   timeout that spans midnight ends early.
-- Quetzal files have been checked against the format (structure, round
-  trips within z16, corrupt and foreign files) but **not yet loaded in or
-  from another interpreter**.
 - The Zork story files in the tests are the compiled artifacts from
   Microsoft's MIT-licensed repositories; building them from the ZIL
   sources with a pinned ZILF, and Inform 6 / PunyInform-compiled
