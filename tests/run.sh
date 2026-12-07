@@ -241,8 +241,13 @@ fi
 
 # ---- GRSAVE: a save directory per game ----
 # C:\GAMES\ZORK123\ZORK1.Z3, ZORK2.Z3, ZORK3.Z3, and a copy of the games
-# root moved to C:\MOVED\GAMES; C:\SAVES is made by the first save
-mkdir -p GAMES/ZORK123 GAMES/OTHER MOVED/GAMES/ZORK123
+# root moved to C:\MOVED\GAMES; C:\SAVES is made by the first save.
+# A second drive, D: (the D directory), holds D:\DGAMES\ZORKD\ZORK1.Z3
+# and gets D:\SAVES, as on a GR-DOS CF card (story on C:, saves on D:).
+# No step saves beside the stories in C:\GAMES with GRSAVE set, so
+# nothing may appear there.
+mkdir -p GAMES/ZORK123 GAMES/OTHER MOVED/GAMES/ZORK123 D/DGAMES/ZORKD
+cp zork1.z3 D/DGAMES/ZORKD/ZORK1.Z3
 for i in 1 2 3; do cp zork$i.z3 GAMES/ZORK123/ZORK$i.Z3; done
 cp zork1.z3 MOVED/GAMES/ZORK123/ZORK1.Z3
 printf 'a file\r\n' > BLOCK
@@ -253,6 +258,7 @@ printf 'restore\r\n\r\ninventory\r\n' > gr1.in
 printf 'open mailbox\r\ntake leaflet\r\nsave\r\nMINE.SAV\r\nsave\r\nC:\\EXPL.SAV\r\n' > gnames.in
 printf 'restore\r\nMINE.SAV\r\ninventory\r\n' > gmine.in
 printf 'open mailbox\r\ntake leaflet\r\nsave\r\nGROOT.SAV\r\n' > groot.in
+printf 'open mailbox\r\ntake leaflet\r\nsave\r\n\r\nsave\r\nQTEST.SAV\r\n' > gq.in
 dos 'set GRSAVE=C:\SAVES'
 dos 'cd \GAMES\ZORK123'
 step gz1 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
@@ -272,12 +278,29 @@ dos 'cd \MOVED\GAMES\ZORK123'
 step gmoved 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
 dos 'cd \'
 step gabs 'c:\z16' -s 7 'c:\games\zork123\zork1.z3' '<c:\gr1.in'
+dos 'set GRSAVE=D:\SAVES'
+dos 'cd \GAMES\ZORK123'
+step gdsave 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
+step gdrest 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
+dos 'd:'
+dos 'cd \DGAMES\ZORKD'
+dos 'c:'
+dos 'cd \GAMES\OTHER'
+step gdrel 'c:\z16' -s 7 D:ZORK1.Z3 '<c:\gs1.in'
+step gdrelr 'c:\z16' -s 7 D:ZORK1.Z3 '<c:\gr1.in'
+dos 'd:'
+dos 'cd \'
+dos 'c:'
+dos 'set GRSAVE=Q:\SAVES'
+dos 'cd \GAMES\ZORK123'
+step gqdrive 'c:\z16' -s 7 ZORK1.Z3 '<c:\gq.in'
 dos 'set GRSAVE=C:\BLOCK\SAVES'
 dos 'cd \GAMES\ZORK123'
 step gblock 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
 dos 'set GRSAVE=C:\NOSAVES'
 step gnodir 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
 dos 'set GRSAVE='
+dos 'cd \MOVED\GAMES\ZORK123'
 step gunset 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
 dos 'cd \'
 dos 'set GRSAVE=C:\SAVES'
@@ -333,7 +356,7 @@ dosbox() {
         "$DOSBOX" -defaultconf -silent -nogui -nomenu \
         -set "dosbox machine=$1" -set "cpu cputype=8086" \
         -set "cpu core=normal" -set "cpu cycles=max" \
-        -c "mount c \"$work\"" -c "c:" \
+        -c "mount c \"$work\"" -c "mount d \"$work/D\"" -c "c:" \
         -c "$2" -c "exit" >>dosbox.log 2>&1
 }
 
@@ -609,7 +632,8 @@ check "save: no temporary or backup files left" \
     [ "$(ls | grep -ci '^z16[sb]')" = 4 ]
 
 # GRSAVE
-for s in gz1 gz2 gz3 gr1 gr2 gr3 gdrive gnames gmine groot gup gmoved gabs gblock gnodir gunset gdriveroot; do
+for s in gz1 gz2 gz3 gr1 gr2 gr3 gdrive gnames gmine groot gup gmoved gabs \
+         gdsave gdrest gdrel gdrelr gqdrive gblock gnodir gunset gdriveroot; do
     rc $s 0
 done
 has gz1 'Save to file [C:\SAVES\ZORK123\ZORK1.SAV]'
@@ -618,14 +642,26 @@ check "GRSAVE: three games, three saves in one directory" \
 for i in 2 3; do
     check "GRSAVE: Zork $i restores its own save" sh -c "tr -d '\r' < $(out gr$i) | grep -q 'Ok\.' && ! grep -q 'Restore failed' $(out gr$i)"
 done
-for s in gr1 gdrive gmine groot gup gmoved gabs; do
+for s in gr1 gdrive gmine groot gup gmoved gabs gdrest gdrelr; do
     check "GRSAVE: $s restored" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
 done
 check "GRSAVE: explicit path as typed" [ -f EXPL.SAV ]
 has gblock 'cannot create the directory C:\BLOCK.'
 has gnodir 'Restore failed: cannot open'
 check "GRSAVE: restore makes no directory" [ ! -d NOSAVES ]
-check "GRSAVE unset: saved beside the story" [ -f GAMES/ZORK123/ZORK1.SAV ]
+check "GRSAVE unset: saved beside the story" [ -f MOVED/GAMES/ZORK123/ZORK1.SAV ]
+check "GRSAVE: nothing ever saved beside the stories" \
+    [ "$(ls GAMES/ZORK123 | tr '\n' ' ')" = "ZORK1.Z3 ZORK2.Z3 ZORK3.Z3 " ]
+# the other drive: saves from C: to D:, and a story found through D:'s
+# current directory (C:'s being elsewhere)
+has gdsave 'Save to file [D:\SAVES\ZORK123\ZORK1.SAV]'
+check "GRSAVE on D:: saved there" [ -f D/SAVES/ZORK123/ZORK1.SAV ]
+has gdrel 'Save to file [D:\SAVES\ZORKD\ZORK1.SAV]'
+check "GRSAVE: D:STORY in D:'s current directory" [ -f D/SAVES/ZORKD/ZORK1.SAV ]
+# a save drive that does not exist: refused, said, saved nowhere
+check "GRSAVE on a missing drive: refused twice" \
+    [ "$(tr -d '\r' < $(out gqdrive) | grep -c 'cannot create the directory Q:\\SAVES\.')" = 2 ]
+check "GRSAVE on a missing drive: no save anywhere" [ -z "$(find . -iname QTEST.SAV)" ]
 has gdriveroot 'GRSAVE is not used: the story is in a root directory'
 check "GRSAVE, story in a root directory: saved as typed" [ -f GROOT.SAV ]
 
