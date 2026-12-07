@@ -608,6 +608,44 @@ long=$(printf 'd%.0s' $(seq 70))
 gr gr-long "$long" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
 check "GRSAVE too long: refused" grep -q 'GRSAVE directory name is too long' gr-long.out
 
+# the exact room for a path (NAME_MAX_LEN, 80 with the zero): GRSAVE,
+# a separator unless it ends in one or a colon, ZORK123, a separator,
+# an 8.3 name.  From GAMES/ZORK123, GRSAVE ../../LLL...: 59 characters
+# with the separator added, 60 too many
+grlen() { printf '../../%s%s' "$(printf 'L%.0s' $(seq $(($1 - 6 - ${#2}))))" "$2"; }
+for t in 58,,fit 59,,long 59,/,fit 60,/,long 59,:,fit 60,:,long; do
+    len=${t%%,*} rest=${t#*,} end=${rest%%,*} want=${rest#*,}
+    g=$(grlen $len "$end")
+    case $end in /) o=gr-len$len-sep ;; :) o=gr-len$len-colon ;; *) o=gr-len$len ;; esac
+    gr $o "$g" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+    case $end in
+    /|:) d=${g}ZORK123 ;;
+    *)   d=$g/ZORK123 ;;
+    esac
+    if [ $want = fit ]; then
+        check "GRSAVE of $len ('$end'): fits" [ -f "GAMES/ZORK123/$d/ZORK1.SAV" ]
+    else
+        check "GRSAVE of $len ('$end'): too long" grep -q 'GRSAVE directory name is too long' $o.out
+    fi
+done
+rm -rf "$gr"/LLL*
+
+# the story's directory cannot be found (here the current directory is
+# too long for z16): GRSAVE is not dropped for the story's disk; bare
+# and default names are refused, a path is used as typed
+deep=GAMES/DEEP$(printf '/dddddddd%.0s' $(seq 20))
+mkdir -p "$deep" && cp GAMES/ZORK123/ZORK1.Z3 "$deep/"
+printf 'open mailbox\ntake leaflet\nsave\n\nsave\nMINE.SAV\nrestore\n\nsave\n./HERE.SAV\n' > grf.in
+gr gr-fail ../SAVES "$deep" grf.in -s 7 ZORK1.Z3
+check "GRSAVE, directory not found: refused, said" \
+    [ "$(grep -c "GRSAVE: cannot find the story's directory" gr-fail.out)" = 3 ]
+check "GRSAVE, directory not found: nothing saved by default" \
+    [ "$(ls "$deep")" = "HERE.SAV
+ZORK1.Z3" ]
+(unset GRSAVE; cd "$deep" && "$z16" -s 7 ZORK1.Z3) < grs1.in > gr-fail0.out 2>&1
+check "GRSAVE unset, same directory: saves as before" [ -f "$deep/ZORK1.SAV" ]
+rm -rf GAMES/DEEP
+
 # an absolute GRSAVE, when the work directory's path leaves room
 if [ $(( ${#gr} + 1 + 6 + 8 + 13 )) -lt 80 ]; then
     gr gr-absg "$gr/SAVES" GAMES/OTHER grr1.in -s 7 ../ZORK123/ZORK1.Z3
