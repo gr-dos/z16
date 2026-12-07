@@ -36,7 +36,8 @@ Version 6 are permanently out of scope.
 | `-v` | report cache size, hits, misses and elapsed BIOS ticks at exit |
 
 Paths are ordinary DOS paths. Options and the story may come in any
-order.
+order. The environment variable `GRSAVE` chooses a save directory
+(below, "Save directory").
 
 ### Exit status
 
@@ -105,6 +106,62 @@ would be half restored.
 The transcript (`script`) asks for a file name too (default
 `STORY.TXT`); command recording and playback (output stream 4, input
 stream 1) use `STORY.REC`.
+
+### Save directory (`GRSAVE`)
+
+z16 follows the GR-DOS convention for keeping saves apart from the
+games: if the environment variable `GRSAVE` names a directory, each
+game saves in a subdirectory of it named after the directory its story
+file is in.
+
+    SET GRSAVE=D:\SAVES
+    CD \GAMES\ZORK123
+    Z16 ZORK1.Z3            saves to D:\SAVES\ZORK123\ZORK1.SAV
+
+- The game's directory is the story file's own, whatever the current
+  directory: `Z16 ZORK1.Z3` inside `C:\GAMES\ZORK123`, `Z16
+  ZORK123\ZORK1.Z3` from `C:\GAMES`, `Z16 ..\ZORK123\ZORK1.Z3` and
+  `Z16 C:\GAMES\ZORK123\ZORK1.Z3` all save in `D:\SAVES\ZORK123`. Its
+  name is taken as DOS keeps it, in capitals and cut to 8.3. Moving
+  the whole games directory (`C:\GAMES` to `E:\OLD\GAMES`) keeps the
+  same save directory; so does any other games directory with a
+  `ZORK123` in it, which is the point: saves follow the game, not the
+  disk it is on.
+- Stories in one directory share its save directory but keep their own
+  default names: Zork I, II and III in `ZORK123` save to `ZORK1.SAV`,
+  `ZORK2.SAV` and `ZORK3.SAV`, and a restore of another story's save is
+  refused as always.
+- The `save` and `restore` prompts offer the full name
+  (`D:\SAVES\ZORK123\ZORK1.SAV`). A bare name typed (`MINE.SAV`, no
+  drive or directory) goes in the save directory too; a name with a
+  drive or a directory (`A:MINE.SAV`, `C:\MINE.SAV`, `.\MINE.SAV`) is
+  used as typed. V5 auxiliary files (a game's `save` with a table) are
+  placed the same way; transcripts and command recordings are not.
+- A save creates `GRSAVE` and the game's directory in it when they are
+  missing. If one cannot be created (no such drive, a file in the way,
+  a write-protected disk), the save fails with `[Save failed: cannot
+  create the directory ...]`; z16 never saves somewhere else instead.
+  A restore never creates a directory. Saves in the save directory are
+  replaced as safely as anywhere else (above).
+- If the story is in a root directory (`C:\ZORK1.Z3`) there is no
+  game directory name, and z16 does not invent one or share `GRSAVE`
+  itself between games: `GRSAVE` is not used, saves go where they would
+  without it, and each prompt says so first (`[GRSAVE is not used: the
+  story is in a root directory.]`).
+- `GRSAVE` unset, empty or only spaces: saves go where they always did
+  (a bare name in the current directory). Spaces around the value
+  (`SET GRSAVE= D:\SAVES`) are ignored, and a trailing `\` is allowed.
+  Give a full path with a drive: a relative one is taken from the
+  current directory. `GRSAVE` with the game's directory and an 8.3
+  name must fit in 79 characters (DOS itself allows 64 for a
+  directory); if it does not, bare names are refused with `[The GRSAVE
+  directory name is too long.]` and a full path can still be typed.
+
+z16 reads only `GRSAVE` itself, with DOS calls available since DOS 2;
+it needs nothing from GR-DOS and works the same on MS-DOS and PC-DOS.
+On a GR-DOS CompactFlash installation `deploy-cf` sets `GRSAVE=D:\SAVES`
+in `AUTOEXEC.BAT`; elsewhere, put a `SET GRSAVE=...` line there
+yourself.
 
 ## Support
 
