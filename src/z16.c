@@ -238,6 +238,7 @@ int main(int argc, char **argv)
     if (so.keys)
         so.stream = 0;
     set_base(story);
+    save_init(story);
 
     if (mem_open(story, (unsigned)cache_kb, (unsigned)undo, err) != 0) {
         os_err("z16: ");

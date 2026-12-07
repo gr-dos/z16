@@ -9,6 +9,7 @@
  * and the keyboard read through the BIOS, so neither needs ANSI.SYS.
  */
 
+#include <direct.h>
 #include <dos.h>
 #include <io.h>
 #include <stdio.h>
@@ -123,6 +124,35 @@ int os_exists(const char *path)
     unsigned attr;
 
     return _dos_getfileattr(path, &attr) == 0;
+}
+
+int os_isdir(const char *path)
+{
+    unsigned attr;
+
+    return _dos_getfileattr(path, &attr) == 0 && (attr & _A_SUBDIR);
+}
+
+int os_mkdir(const char *path)
+{
+    return mkdir(path) == 0 ? 0 : -1;
+}
+
+/* INT 21h 47h, which any DOS has (DOS 2 and later), into a buffer of
+ * at least 64 bytes (the small model: the stack is in DGROUP too). */
+int os_getcwd(int drive, char *buf, unsigned size)
+{
+    union REGS r;
+    struct SREGS sr;
+
+    if (size < 64)
+        return -1;
+    segread(&sr);
+    r.h.ah = 0x47;
+    r.h.dl = (unsigned char)drive;
+    r.x.si = (unsigned)buf;
+    intdosx(&r, &r, &sr);
+    return r.x.cflag ? -1 : 0;
 }
 
 /* ---- memory ------------------------------------------------------ */

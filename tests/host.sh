@@ -24,6 +24,7 @@ pass=0
 fail=0
 LC_ALL=C
 export LC_ALL
+unset GRSAVE                    # tested on its own, below
 cd "$work" || exit 2
 python3 "$top/tests/stories.py" "$work" || exit 2
 cp "$fx"/*.z3 "$fx"/*.z5 .
@@ -493,6 +494,122 @@ elif [ "${Z16_INTEROP:-0}" = 1 ]; then
 else
     echo "note: dfrotz not found, Quetzal interoperability not tested"
 fi
+
+# ------------------------------------------------------------------
+# GRSAVE: a save directory per game (GRSAVE\GAME, GAME the name of the
+# story file's directory), in a tree of its own:
+#   gr/GAMES/ZORK123/ZORK1.Z3 ZORK2.Z3 ZORK3.Z3, gr/GAMES/AUXGAME/aux5.z5
+
+mkdir -p gr/GAMES/ZORK123 gr/GAMES/AUXGAME gr/GAMES/OTHER && cd gr || exit 2
+gr=$(pwd)
+for i in 1 2 3; do cp ../zork$i.z3 GAMES/ZORK123/ZORK$i.Z3; done
+cp ../aux5.z5 GAMES/AUXGAME/
+sv=$gr/SAVES/ZORK123
+grsave() { ls "$gr/SAVES/ZORK123" 2>/dev/null; }
+# gr NAME GRSAVE DIR STDIN-FILE Z16-ARGS...: run in DIR with GRSAVE
+gr() {
+    _n=$1 _g=$2 _d=$3 _i=$4
+    shift 4
+    (cd "$_d" && GRSAVE=$_g timeout 120 "$z16" "$@") < "$_i" > "$_n.out" 2> "$_n.err"
+    check "$_n: status 0" [ $? = 0 ]
+}
+inv_leaflet() { sed -n '/^>inventory/,$p' "$1.out" | grep -q 'A leaflet'; }
+printf 'open mailbox\ntake leaflet\nsave\n\n' > grs1.in
+printf 'restore\n\ninventory\n' > grr1.in
+
+# unset and empty: saves go where they always did, beside the story
+(unset GRSAVE; cd GAMES/ZORK123 && "$z16" -s 7 ZORK1.Z3) < grs1.in > gr-unset.out 2>&1
+check "GRSAVE unset: saved beside the story" [ -f GAMES/ZORK123/ZORK1.SAV ]
+check "GRSAVE unset: offered the plain name" grep -qF 'Save to file [ZORK1.SAV]' gr-unset.out
+rm -f GAMES/ZORK123/ZORK1.SAV
+gr gr-empty "" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE empty: saved beside the story" [ -f GAMES/ZORK123/ZORK1.SAV ]
+gr gr-blank "   " GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE blank: no directory made" [ ! -d SAVES ] && [ ! -d GAMES/ZORK123/SAVES ]
+rm -f GAMES/ZORK123/ZORK1.SAV
+
+# the three Zork games, launched from within their directory with
+# GRSAVE missing: the directories are made, each game has its own save
+gr gr-z1 "$gr/SAVES" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE: offered GRSAVE/GAME/STORY.SAV" grep -qF "Save to file [$sv/ZORK1.SAV]" gr-z1.out
+check "GRSAVE: Zork I saved" sh -c "head -c 12 '$sv/ZORK1.SAV' | tail -c 4 | grep -q IFZS"
+check "GRSAVE: not beside the story" [ ! -f GAMES/ZORK123/ZORK1.SAV ]
+printf 'save\n\n' > grs.in
+gr gr-z2 "$gr/SAVES" GAMES/ZORK123 grs.in -s 7 ZORK2.Z3
+gr gr-z3 "$gr/SAVES" GAMES/ZORK123 grs.in -s 7 ZORK3.Z3
+check "GRSAVE: three games, three saves in one directory" \
+    [ "$(grsave | tr '\n' ' ')" = "ZORK1.SAV ZORK2.SAV ZORK3.SAV " ]
+for i in 1 2 3; do
+    printf 'restore\n\n' > grr.in
+    gr gr-r$i "$gr/SAVES" GAMES/ZORK123 grr.in -s 7 ZORK$i.Z3
+    check "GRSAVE: Zork $i restores its own save" sh -c "grep -q 'Ok\.' gr-r$i.out && ! grep -q 'Restore failed' gr-r$i.out"
+done
+gr gr-r1 "$gr/SAVES" GAMES/ZORK123 grr1.in -s 7 ZORK1.Z3
+check "GRSAVE: Zork I restored" inv_leaflet gr-r1
+# the directory exists now: the save is replaced, nothing left over
+gr gr-again "$gr/SAVES/" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE with a trailing separator: same directory" grep -qF "[$sv/ZORK1.SAV]" gr-again.out
+check "GRSAVE: replaced, nothing left over" \
+    [ "$(grsave | tr '\n' ' ')" = "ZORK1.SAV ZORK2.SAV ZORK3.SAV " ]
+
+# the game's directory comes from the story's path, however it is given
+gr gr-root "$gr/SAVES" GAMES grr1.in -s 7 ZORK123/ZORK1.Z3
+check "GRSAVE: launched from the games root" inv_leaflet gr-root
+gr gr-up "$gr/SAVES" GAMES/OTHER grr1.in -s 7 ../ZORK123/./ZORK1.Z3
+check "GRSAVE: a path with .. and ." inv_leaflet gr-up
+gr gr-abs " $gr/SAVES " / grr1.in -s 7 "$gr/GAMES/ZORK123/ZORK1.Z3"
+check "GRSAVE: an absolute story path, GRSAVE with spaces" inv_leaflet gr-abs
+# the whole games root moved: the same save directory
+mkdir MOVED && cp -R GAMES MOVED/
+gr gr-moved "$gr/SAVES" MOVED/GAMES/ZORK123 grr1.in -s 7 ZORK1.Z3
+check "GRSAVE: games root moved" inv_leaflet gr-moved
+# names as DOS keeps them: upper case, cut to 8.3
+mkdir GAMES/longdirname.text && cp GAMES/ZORK123/ZORK1.Z3 GAMES/longdirname.text/
+gr gr-83 "$gr/SAVES" GAMES/longdirname.text grs1.in -s 7 ZORK1.Z3
+check "GRSAVE: directory named as in DOS" [ -f SAVES/LONGDIRN.TEX/ZORK1.SAV ]
+
+# a bare name typed goes to the save directory; a path is used as typed
+printf 'open mailbox\ntake leaflet\nsave\nMINE.SAV\nsave\n%s/EXPL.SAV\nsave\n./HERE.SAV\n' "$gr" > grx.in
+gr gr-names "$gr/SAVES" GAMES/ZORK123 grx.in -s 7 ZORK1.Z3
+check "GRSAVE: bare name in the save directory" [ -f "$sv/MINE.SAV" ]
+check "GRSAVE: absolute path as typed" [ -f EXPL.SAV ]
+check "GRSAVE: relative path as typed" [ -f GAMES/ZORK123/HERE.SAV ]
+rm -f GAMES/ZORK123/HERE.SAV
+printf 'restore\n%s/EXPL.SAV\ninventory\n' "$gr" > grx2.in
+gr gr-expl "$gr/SAVES" GAMES/ZORK123 grx2.in -s 7 ZORK1.Z3
+check "GRSAVE: restore from a path as typed" inv_leaflet gr-expl
+printf 'restore\nMINE.SAV\ninventory\n' > grx3.in
+gr gr-mine "$gr/SAVES" GAMES/ZORK123 grx3.in -s 7 ZORK1.Z3
+check "GRSAVE: restore of a bare name" inv_leaflet gr-mine
+
+# a restore never makes directories; a save that cannot make them
+# fails and says so, with nothing written anywhere else
+gr gr-nodir "$gr/NOSAVES" GAMES/ZORK123 grr1.in -s 7 ZORK1.Z3
+check "GRSAVE: restore from a missing directory" grep -q 'Restore failed: cannot open' gr-nodir.out
+check "GRSAVE: restore makes no directory" [ ! -d NOSAVES ]
+printf 'a file\n' > BLOCK
+gr gr-block "$gr/BLOCK/SAVES" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE: cannot create, reported" grep -qF "cannot create the directory $gr/BLOCK." gr-block.out
+check "GRSAVE: cannot create, no save elsewhere" sh -c "! ls GAMES/ZORK123 | grep -qv '\.Z3\$'"
+mkdir SAVES2 && printf 'a file\n' > SAVES2/ZORK123
+gr gr-block2 "$gr/SAVES2" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE: game directory cannot be made" grep -qF "cannot create the directory $gr/SAVES2/ZORK123." gr-block2.out
+cp "$sv/ZORK1.SAV" OLD.SAV
+(cd GAMES/ZORK123 && GRSAVE=$gr/SAVES Z16_HOST_WRITE_FAIL=1 "$z16" -s 7 ZORK1.Z3) < grs1.in > gr-wfail.out 2>&1
+check "GRSAVE: write failure reported" grep -q 'Save failed: disk full' gr-wfail.out
+check "GRSAVE: write failure, old save kept" cmp -s OLD.SAV "$sv/ZORK1.SAV"
+check "GRSAVE: write failure, nothing left over" \
+    [ "$(grsave | tr '\n' ' ')" = "MINE.SAV ZORK1.SAV ZORK2.SAV ZORK3.SAV " ]
+long=$(printf 'd%.0s' $(seq 70))
+gr gr-long "$long" GAMES/ZORK123 grs1.in -s 7 ZORK1.Z3
+check "GRSAVE too long: refused" grep -q 'GRSAVE directory name is too long' gr-long.out
+
+# auxiliary files too
+printf 'TEST.AUX\nTEST.AUX\n' > graux.in
+gr gr-aux "$gr/SAVES" GAMES/AUXGAME graux.in aux5.z5
+check "GRSAVE: aux save and restore" grep -q 'aux restore 8 ABCDEFGH' gr-aux.out
+check "GRSAVE: aux file in the save directory" [ -f SAVES/AUXGAME/TEST.AUX ]
+cd .. || exit 2
 
 # ------------------------------------------------------------------
 # memory: low conventional memory, cache sizes

@@ -156,6 +156,8 @@ extern int   rnd_fixed;
 
 /* ---- save files and undo (save.c) ------------------------------- */
 
+/* GRSAVE and the story's directory: the save directory (once, at startup) */
+void  save_init(const char *story);
 int   save_game(zaddr resume);  /* 1 saved, 0 failed */
 int   restore_game(zaddr *resume);      /* 1 restored, 0 unchanged */
 int   save_undo(zaddr resume);

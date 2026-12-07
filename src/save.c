@@ -14,6 +14,7 @@
  * second pass; a file that fails the checks leaves the game as it was.
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "zm.h"
@@ -25,26 +26,31 @@ void vm_header(void);
 
 static char save_name[80];      /* the last name used, the next default */
 
+/* A save and a restore never run at once, so they share the file
+ * buffer and the page of the story's original dynamic memory (CMem is
+ * the XOR of the two). */
+static zbyte iobuf[512];
+static zbyte orig[PAGE_SIZE];
+
 /* ---- buffered output --------------------------------------------- */
 
 static int wfd;
-static zbyte wbuf[512];
 static unsigned wn;
 static int werr;
 static unsigned long wpos;
 
 static void w_flush(void)
 {
-    if (wn && !werr && os_write(wfd, wbuf, wn) != wn)
+    if (wn && !werr && os_write(wfd, iobuf, wn) != wn)
         werr = 1;
     wn = 0;
 }
 
 static void w_byte(int b)
 {
-    wbuf[wn++] = (zbyte)b;
+    iobuf[wn++] = (zbyte)b;
     wpos++;
-    if (wn == sizeof wbuf)
+    if (wn == sizeof iobuf)
         w_flush();
 }
 
@@ -85,7 +91,6 @@ static void w_patch(unsigned long at, unsigned long len)
 /* ---- buffered input ---------------------------------------------- */
 
 static int rfd;
-static zbyte rbuf[512];
 static unsigned rn, rp;
 static unsigned long rpos, rlimit;      /* file offset, chunk end */
 static int r_err;               /* a read failed, or the file ended early */
@@ -105,7 +110,7 @@ static int r_byte(void)
     if (rpos >= rlimit)
         return -1;
     if (rp >= rn) {
-        rn = os_read(rfd, rbuf, sizeof rbuf);
+        rn = os_read(rfd, iobuf, sizeof iobuf);
         rp = 0;
         if (rn == 0 || rn == OS_IOERR) {
             rn = 0;
@@ -114,7 +119,7 @@ static int r_byte(void)
         }
     }
     rpos++;
-    return rbuf[rp++];
+    return iobuf[rp++];
 }
 
 static long r_word(void)
@@ -125,25 +130,12 @@ static long r_word(void)
 
 /* ---- file names -------------------------------------------------- */
 
-static int ask(const char *prompt, const char *ext, char *name)
-{
-    char def[80];
-
-    if (save_name[0]) {
-        strcpy(def, save_name);
-    } else {
-        strcpy(def, story_base);
-        strcat(def, ext);
-    }
-    if (!io_ask_filename(prompt, def, name, 80))
-        return 0;
-    return 1;
-}
-
-/* ---- replacing a file safely -------------------------------------- */
-
 #define NAME_MAX_LEN 80         /* path buffers, with the zero */
-#define TRIES 100
+
+static int is_sep(char c)
+{
+    return c == '\\' || c == '/';
+}
 
 /* Length of NAME's directory part (up to its last \, / or :). */
 static unsigned dir_len(const char *name)
@@ -151,10 +143,221 @@ static unsigned dir_len(const char *name)
     unsigned i, dir = 0;
 
     for (i = 0; name[i]; i++)
-        if (name[i] == '\\' || name[i] == '/' || name[i] == ':')
+        if (is_sep(name[i]) || name[i] == ':')
             dir = i + 1;
     return dir;
 }
+
+/*
+ * GRSAVE, the GR-DOS convention for a save directory: each game saves
+ * in a subdirectory of it named after the directory its story file is
+ * in, so GRSAVE=D:\SAVES and C:\GAMES\ZORK123\ZORK1.Z3 save to
+ * D:\SAVES\ZORK123\ZORK1.SAV (and ZORK2.Z3 beside it to ZORK2.SAV).
+ * Default and bare names (no drive or directory) go there, and the
+ * directories are created on a save; a name with a drive or directory
+ * is used as typed.  Unset or empty, saves go where they always did.
+ */
+#define GR_OFF  0               /* GRSAVE unset or empty */
+#define GR_ON   1
+#define GR_ROOT 2               /* the story's directory has no name */
+#define GR_LONG 3               /* GRSAVE\GAME\ too long for a path */
+
+static int gr_state;
+static char gr_dir[NAME_MAX_LEN];       /* GRSAVE\GAME\, with GR_ON */
+
+/* OUT := the directory name S[0..N) as DOS keeps it: upper case, cut
+ * to 8.3 (DOS ignores the rest of a longer name typed in a path). */
+static void dos_name(const char *s, unsigned n, char *out)
+{
+    unsigned i, k = 0, part = 0, ext = 0;
+
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '.' && !ext) {
+            ext = 1;
+            part = 0;
+            out[k++] = '.';
+        } else if (part < (ext ? 3u : 8u)) {
+            out[k++] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+            part++;
+        }
+    }
+    if (k > 0 && out[k - 1] == '.')
+        k--;
+    out[k] = '\0';
+}
+
+/*
+ * OUT (13 bytes) := the name of the directory the story file STORY is
+ * in: its path's directory part, taken from the current directory (of
+ * its drive) unless it starts at a root, with . and .. followed.  ""
+ * if that is a root directory, or it cannot be found.
+ */
+static void story_dir(const char *story, char *out)
+{
+    char path[NAME_MAX_LEN * 2];        /* once, at startup */
+    const char *p = story, *end = story + dir_len(story);
+    unsigned n, i;
+    int drive = 0;
+
+    out[0] = '\0';
+    if (story[0] && story[1] == ':') {
+        drive = (story[0] & ~0x20) - 'A' + 1;
+        p += 2;
+    }
+    if (p < end && is_sep(*p))
+        path[0] = '\0';
+    else if (os_getcwd(drive, path, sizeof path) != 0)
+        return;
+    n = (unsigned)strlen(path);
+    while (p < end) {
+        const char *q = p;
+        unsigned k;
+        while (q < end && !is_sep(*q))
+            q++;
+        k = (unsigned)(q - p);
+        if (k == 2 && p[0] == '.' && p[1] == '.') {
+            while (n > 0 && !is_sep(path[n - 1]))
+                n--;
+            if (n > 0)
+                n--;
+        } else if (k > 0 && !(k == 1 && p[0] == '.')) {
+            if (n + 1 + k >= sizeof path)
+                return;
+            if (n > 0)
+                path[n++] = '\\';
+            memcpy(path + n, p, k);
+            n += k;
+        }
+        p = q < end ? q + 1 : q;
+    }
+    for (i = n; i > 0 && !is_sep(path[i - 1]); i--)
+        ;
+    dos_name(path + i, n - i, out);
+}
+
+void save_init(const char *story)
+{
+    const char *g = getenv("GRSAVE");
+    char game[13];
+    unsigned n;
+
+    gr_state = GR_OFF;
+    if (g == 0)
+        return;
+    while (*g == ' ')           /* SET GRSAVE= D:\SAVES */
+        g++;
+    n = (unsigned)strlen(g);
+    while (n > 0 && g[n - 1] == ' ')
+        n--;
+    if (n == 0)
+        return;
+    story_dir(story, game);
+    if (game[0] == '\0') {
+        gr_state = GR_ROOT;
+        return;
+    }
+    /* room for an 8.3 name, which also leaves room for the temporary
+     * and backup names (side_name) */
+    if (n + 1 + strlen(game) + 1 + 12 >= NAME_MAX_LEN) {
+        gr_state = GR_LONG;
+        return;
+    }
+    memcpy(gr_dir, g, n);
+    if (!is_sep(g[n - 1]) && g[n - 1] != ':')
+        gr_dir[n++] = OS_SEP[0];
+    strcpy(gr_dir + n, game);
+    strcat(gr_dir, OS_SEP);
+    gr_state = GR_ON;
+}
+
+/* DEF := DEF in the GRSAVE directory, if it is used and the path fits
+ * (NAME_MAX_LEN). */
+static void gr_default(char *def)
+{
+    unsigned n = (unsigned)strlen(gr_dir);
+
+    if (gr_state != GR_ON || n + strlen(def) >= NAME_MAX_LEN)
+        return;
+    memmove(def + n, def, strlen(def) + 1);
+    memcpy(def, gr_dir, n);
+}
+
+/*
+ * The file to use for NAME, typed or the default: a bare name in the
+ * GRSAVE directory.  0 (with a message) if there is none.
+ */
+static int gr_place(char *name)
+{
+    unsigned n = (unsigned)strlen(gr_dir);
+
+    if (gr_state == GR_OFF || gr_state == GR_ROOT || dir_len(name) != 0)
+        return 1;
+    if (gr_state == GR_LONG) {
+        scr_message("[The GRSAVE directory name is too long.]\r");
+        return 0;
+    }
+    if (n + strlen(name) >= NAME_MAX_LEN) {     /* gr_default would not */
+        scr_message("[The file name is too long.]\r");
+        return 0;
+    }
+    gr_default(name);
+    return 1;
+}
+
+/* Before asking for a file: says GRSAVE is not used, if so. */
+static void gr_notice(void)
+{
+    if (gr_state == GR_ROOT)
+        scr_message("[GRSAVE is not used: the story is in a root directory.]\r");
+}
+
+/* Creates the GRSAVE directory and the game's in it, if NAME is in
+ * them and they are missing.  0 (with a message) on failure. */
+static int gr_mkdirs(const char *name)
+{
+    char d[NAME_MAX_LEN];
+    unsigned i;
+
+    if (gr_state != GR_ON || strncmp(name, gr_dir, strlen(gr_dir)) != 0)
+        return 1;
+    strcpy(d, gr_dir);
+    for (i = 1; d[i]; i++) {
+        char c = d[i];
+        if (!is_sep(c) || d[i - 1] == ':')
+            continue;
+        d[i] = '\0';
+        if (!os_isdir(d) && os_mkdir(d) != 0 && !os_isdir(d)) {
+            scr_message("[Save failed: cannot create the directory ");
+            scr_message(d);
+            scr_message(".]\r");
+            return 0;
+        }
+        d[i] = c;
+    }
+    return 1;
+}
+
+static int ask(const char *prompt, const char *ext, char *name)
+{
+    char def[NAME_MAX_LEN];
+
+    gr_notice();
+    if (save_name[0]) {
+        strcpy(def, save_name);
+    } else {
+        strcpy(def, story_base);
+        strcat(def, ext);
+        gr_default(def);
+    }
+    if (!io_ask_filename(prompt, def, name, NAME_MAX_LEN))
+        return 0;
+    return gr_place(name);
+}
+
+/* ---- replacing a file safely -------------------------------------- */
+
+#define TRIES 100
 
 /* OUT := NAME's directory, then PREFIX (4 letters), N in hex, ".$$$":
  * an 8.3 name.  0 if it would not fit. */
@@ -273,7 +476,6 @@ static int replace_file(int fd, int werr, const char *tmp, const char *name)
 
 static void w_cmem(void)
 {
-    static zbyte orig[PAGE_SIZE];
     unsigned long i;
     unsigned run = 0;
 
@@ -342,7 +544,7 @@ int save_game(zaddr resume)
     for (i = 0; i < nframes; i++)
         if (frames[i].flags & FR_INTERRUPT)
             return 0;           /* cannot be represented in Quetzal */
-    if (!ask("Save to file", ".SAV", name))
+    if (!ask("Save to file", ".SAV", name) || !gr_mkdirs(name))
         return 0;
     wfd = temp_create(name, tmp);
     if (wfd < 0)
@@ -491,7 +693,6 @@ static int find_chunks(struct chunks *c)
 /* Decodes the memory chunk; with APPLY, into dynamic memory. */
 static int do_mem(const struct chunks *c, int apply)
 {
-    static zbyte orig[PAGE_SIZE];
     unsigned long i = 0;
     int b;
 
@@ -606,7 +807,7 @@ static int do_stks(const struct chunks *c, int apply)
 
 int restore_game(zaddr *resume)
 {
-    char name[80];
+    char name[NAME_MAX_LEN];
     struct chunks c;
     zbyte keep;
     int ok;
@@ -724,18 +925,21 @@ static void aux_default(zword name, char *def)
         strcpy(def, "Z16.AUX");
     else if (!strchr(def, '.'))
         strcat(def, ".AUX");
+    gr_default(def);
 }
 
 zword save_aux(zword table, zword bytes, zword name)
 {
-    char def[16], fname[NAME_MAX_LEN], tmp[NAME_MAX_LEN];
+    char def[NAME_MAX_LEN], fname[NAME_MAX_LEN], tmp[NAME_MAX_LEN];
     int fd;
     zword i;
     int bad = 0;
 
     mem_need_bytes(table, bytes, "save table past the end of memory");
     aux_default(name, def);
-    if (!io_ask_filename("Save auxiliary file", def, fname, sizeof fname))
+    gr_notice();
+    if (!io_ask_filename("Save auxiliary file", def, fname, sizeof fname) ||
+        !gr_place(fname) || !gr_mkdirs(fname))
         return 0;
     fd = temp_create(fname, tmp);
     if (fd < 0)
@@ -749,14 +953,16 @@ zword save_aux(zword table, zword bytes, zword name)
 
 zword restore_aux(zword table, zword bytes, zword name)
 {
-    char def[16], fname[NAME_MAX_LEN];
+    char def[NAME_MAX_LEN], fname[NAME_MAX_LEN];
     int fd;
     zword i;
     zbyte b;
 
     mem_need_dyn(table, bytes, "restore table outside dynamic memory");
     aux_default(name, def);
-    if (!io_ask_filename("Restore auxiliary file", def, fname, sizeof fname))
+    gr_notice();
+    if (!io_ask_filename("Restore auxiliary file", def, fname, sizeof fname) ||
+        !gr_place(fname))
         return 0;
     fd = os_open(fname, OS_RDONLY);
     if (fd < 0)

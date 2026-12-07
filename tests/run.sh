@@ -88,12 +88,18 @@ batch=cga.bat
 printf '@echo off\r\n' > cga.bat
 printf '@echo off\r\n' > herc.bat
 
-# step NAME COMMAND...: a DOS step in the current batch file
+# step NAME COMMAND...: a DOS step in the current batch file (its
+# output in C:\, whatever the current directory)
 step() {
     n=$((n + 1))
     eval "step_$1=$n"
     shift
-    printf '%s >o%d.txt\r\ncall rc %d\r\n' "$*" "$n" "$n" >> "$batch"
+    printf '%s >c:\\o%d.txt\r\ncall c:\\rc %d\r\n' "$*" "$n" "$n" >> "$batch"
+}
+
+# dos COMMAND...: a plain command in the current batch file
+dos() {
+    printf '%s\r\n' "$*" >> "$batch"
 }
 
 # ---- command line ----
@@ -232,6 +238,51 @@ if [ "${Z16_WALK:-1}" != 0 ]; then
         walks="$walks $name"
     done
 fi
+
+# ---- GRSAVE: a save directory per game ----
+# C:\GAMES\ZORK123\ZORK1.Z3, ZORK2.Z3, ZORK3.Z3, and a copy of the games
+# root moved to C:\MOVED\GAMES; C:\SAVES is made by the first save
+mkdir -p GAMES/ZORK123 GAMES/OTHER MOVED/GAMES/ZORK123
+for i in 1 2 3; do cp zork$i.z3 GAMES/ZORK123/ZORK$i.Z3; done
+cp zork1.z3 MOVED/GAMES/ZORK123/ZORK1.Z3
+printf 'a file\r\n' > BLOCK
+printf 'open mailbox\r\ntake leaflet\r\nsave\r\n\r\n' > gs1.in
+printf 'save\r\n\r\n' > gs.in
+printf 'restore\r\n\r\n' > gr.in
+printf 'restore\r\n\r\ninventory\r\n' > gr1.in
+printf 'open mailbox\r\ntake leaflet\r\nsave\r\nMINE.SAV\r\nsave\r\nC:\\EXPL.SAV\r\n' > gnames.in
+printf 'restore\r\nMINE.SAV\r\ninventory\r\n' > gmine.in
+printf 'open mailbox\r\ntake leaflet\r\nsave\r\nGROOT.SAV\r\n' > groot.in
+dos 'set GRSAVE=C:\SAVES'
+dos 'cd \GAMES\ZORK123'
+step gz1 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
+step gz2 'c:\z16' -s 7 ZORK2.Z3 '<c:\gs.in'
+step gz3 'c:\z16' -s 7 ZORK3.Z3 '<c:\gs.in'
+step gr2 'c:\z16' -s 7 ZORK2.Z3 '<c:\gr.in'
+step gr3 'c:\z16' -s 7 ZORK3.Z3 '<c:\gr.in'
+step gr1 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
+step gdrive 'c:\z16' -s 7 C:ZORK1.Z3 '<c:\gr1.in'
+step gnames 'c:\z16' -s 7 ZORK1.Z3 '<c:\gnames.in'
+step gmine 'c:\z16' -s 7 ZORK1.Z3 '<c:\gmine.in'
+dos 'cd \GAMES'
+step groot 'c:\z16' -s 7 'ZORK123\ZORK1.Z3' '<c:\gr1.in'
+dos 'cd \GAMES\OTHER'
+step gup 'c:\z16' -s 7 '..\ZORK123\ZORK1.Z3' '<c:\gr1.in'
+dos 'cd \MOVED\GAMES\ZORK123'
+step gmoved 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
+dos 'cd \'
+step gabs 'c:\z16' -s 7 'c:\games\zork123\zork1.z3' '<c:\gr1.in'
+dos 'set GRSAVE=C:\BLOCK\SAVES'
+dos 'cd \GAMES\ZORK123'
+step gblock 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
+dos 'set GRSAVE=C:\NOSAVES'
+step gnodir 'c:\z16' -s 7 ZORK1.Z3 '<c:\gr1.in'
+dos 'set GRSAVE='
+step gunset 'c:\z16' -s 7 ZORK1.Z3 '<c:\gs1.in'
+dos 'cd \'
+dos 'set GRSAVE=C:\SAVES'
+step gdriveroot 'c:\z16' -s 7 zork1.z3 '<c:\groot.in'
+dos 'set GRSAVE='
 
 # ---- monochrome adapter (Hercules) ----
 batch=herc.bat
@@ -556,6 +607,27 @@ for f in 'Z16SAVE.$$$' 'Z16S0000.$$$' 'Z16B0000.$$$'; do
 done
 check "save: no temporary or backup files left" \
     [ "$(ls | grep -ci '^z16[sb]')" = 4 ]
+
+# GRSAVE
+for s in gz1 gz2 gz3 gr1 gr2 gr3 gdrive gnames gmine groot gup gmoved gabs gblock gnodir gunset gdriveroot; do
+    rc $s 0
+done
+has gz1 'Save to file [C:\SAVES\ZORK123\ZORK1.SAV]'
+check "GRSAVE: three games, three saves in one directory" \
+    [ "$(ls SAVES/ZORK123 | tr '\n' ' ')" = "MINE.SAV ZORK1.SAV ZORK2.SAV ZORK3.SAV " ]
+for i in 2 3; do
+    check "GRSAVE: Zork $i restores its own save" sh -c "tr -d '\r' < $(out gr$i) | grep -q 'Ok\.' && ! grep -q 'Restore failed' $(out gr$i)"
+done
+for s in gr1 gdrive gmine groot gup gmoved gabs; do
+    check "GRSAVE: $s restored" sh -c "tr -d '\r' < $(out $s) | sed -n '/^>inventory/,\$p' | grep -q 'A leaflet'"
+done
+check "GRSAVE: explicit path as typed" [ -f EXPL.SAV ]
+has gblock 'cannot create the directory C:\BLOCK.'
+has gnodir 'Restore failed: cannot open'
+check "GRSAVE: restore makes no directory" [ ! -d NOSAVES ]
+check "GRSAVE unset: saved beside the story" [ -f GAMES/ZORK123/ZORK1.SAV ]
+has gdriveroot 'GRSAVE is not used: the story is in a root directory'
+check "GRSAVE, story in a root directory: saved as typed" [ -f GROOT.SAV ]
 
 # low memory: refused cleanly, or a smaller cache
 rc lowmem 2
