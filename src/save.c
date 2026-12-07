@@ -161,6 +161,7 @@ static unsigned dir_len(const char *name)
 #define GR_ON   1
 #define GR_ROOT 2               /* the story's directory has no name */
 #define GR_LONG 3               /* GRSAVE\GAME\ too long for a path */
+#define GR_FAIL 4               /* the story's directory not found */
 
 static int gr_state;
 static char gr_dir[NAME_MAX_LEN];       /* GRSAVE\GAME\, with GR_ON */
@@ -190,10 +191,11 @@ static void dos_name(const char *s, unsigned n, char *out)
 /*
  * OUT (13 bytes) := the name of the directory the story file STORY is
  * in: its path's directory part, taken from the current directory (of
- * its drive) unless it starts at a root, with . and .. followed.  ""
- * if that is a root directory, or it cannot be found.
+ * its drive) unless it starts at a root, with . and .. followed; "" if
+ * that is a root directory.  0, or -1 if it cannot be found (the
+ * current directory unknown, too long a path, a name like "...").
  */
-static void story_dir(const char *story, char *out)
+static int story_dir(const char *story, char *out)
 {
     char path[NAME_MAX_LEN * 2];        /* once, at startup */
     const char *p = story, *end = story + dir_len(story);
@@ -208,7 +210,7 @@ static void story_dir(const char *story, char *out)
     if (p < end && is_sep(*p))
         path[0] = '\0';
     else if (os_getcwd(drive, path, sizeof path) != 0)
-        return;
+        return -1;
     n = (unsigned)strlen(path);
     while (p < end) {
         const char *q = p;
@@ -223,7 +225,7 @@ static void story_dir(const char *story, char *out)
                 n--;
         } else if (k > 0 && !(k == 1 && p[0] == '.')) {
             if (n + 1 + k >= sizeof path)
-                return;
+                return -1;
             if (n > 0)
                 path[n++] = '\\';
             memcpy(path + n, p, k);
@@ -234,13 +236,14 @@ static void story_dir(const char *story, char *out)
     for (i = n; i > 0 && !is_sep(path[i - 1]); i--)
         ;
     dos_name(path + i, n - i, out);
+    return out[0] == '.' ? -1 : 0;
 }
 
 void save_init(const char *story)
 {
     const char *g = getenv("GRSAVE");
     char game[13];
-    unsigned n;
+    unsigned n, sep;
 
     gr_state = GR_OFF;
     if (g == 0)
@@ -252,19 +255,24 @@ void save_init(const char *story)
         n--;
     if (n == 0)
         return;
-    story_dir(story, game);
+    if (story_dir(story, game) != 0) {
+        gr_state = GR_FAIL;
+        return;
+    }
     if (game[0] == '\0') {
         gr_state = GR_ROOT;
         return;
     }
-    /* room for an 8.3 name, which also leaves room for the temporary
-     * and backup names (side_name) */
-    if (n + 1 + strlen(game) + 1 + 12 >= NAME_MAX_LEN) {
+    /* GRSAVE, a separator unless it ends in one or a drive's colon, the
+     * game's directory, a separator, an 8.3 name and the zero: which
+     * also leaves room for the temporary and backup names (side_name) */
+    sep = !is_sep(g[n - 1]) && g[n - 1] != ':';
+    if (n + sep + strlen(game) + 1 + 12 + 1 > NAME_MAX_LEN) {
         gr_state = GR_LONG;
         return;
     }
     memcpy(gr_dir, g, n);
-    if (!is_sep(g[n - 1]) && g[n - 1] != ':')
+    if (sep)
         gr_dir[n++] = OS_SEP[0];
     strcpy(gr_dir + n, game);
     strcat(gr_dir, OS_SEP);
@@ -295,6 +303,11 @@ static int gr_place(char *name)
         return 1;
     if (gr_state == GR_LONG) {
         scr_message("[The GRSAVE directory name is too long.]\r");
+        return 0;
+    }
+    if (gr_state == GR_FAIL) {  /* never the story's disk instead */
+        scr_message("[GRSAVE: cannot find the story's directory;"
+                    " give a drive or directory.]\r");
         return 0;
     }
     if (n + strlen(name) >= NAME_MAX_LEN) {     /* gr_default would not */
