@@ -123,6 +123,29 @@ int os_exists(const char *path)
     return stat(path, &st) == 0;
 }
 
+int os_isdir(const char *path)
+{
+    struct stat st;
+
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+int os_mkdir(const char *path)
+{
+    return mkdir(path, 0777) == 0 ? 0 : -1;
+}
+
+int os_getcwd(int drive, char *buf, unsigned size)
+{
+    char cwd[4096];
+
+    if (getcwd(cwd, sizeof cwd) == 0 || cwd[0] != '/' ||
+        strlen(cwd + 1) >= size)
+        return -1;
+    strcpy(buf, cwd + 1);
+    return 0;
+}
+
 /* ---- memory ------------------------------------------------------ */
 
 /* Z16_HOST_FARMAX limits the "conventional memory" (tests). */

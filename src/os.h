@@ -12,8 +12,10 @@
 
 #ifdef Z16_HOST
 #define FAR
+#define OS_SEP "/"
 #else
 #define FAR __far
+#define OS_SEP "\\"            /* joins the parts of a path */
 #endif
 
 typedef unsigned char  zbyte;
@@ -38,6 +40,14 @@ int      os_remove(const char *path);
 /* 0, or -1; fails if TO exists (as DOS does, on every system). */
 int      os_rename(const char *from, const char *to);
 int      os_exists(const char *path);
+int      os_isdir(const char *path);         /* 1 if a directory */
+int      os_mkdir(const char *path);         /* 0, or -1 */
+/*
+ * The current directory of DRIVE (1 for A:, 0 for the current drive;
+ * the host build has one), without the drive or the leading separator:
+ * "" at the root.  0, or -1 if it cannot be found or does not fit.
+ */
+int      os_getcwd(int drive, char *buf, unsigned size);
 
 /* ---- memory ------------------------------------------------------ */
 

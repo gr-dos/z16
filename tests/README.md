@@ -18,7 +18,7 @@ the complete games in `run.sh`.
 
 | File | What |
 |---|---|
-| `host.sh` | Host-build suite: command line, unloadable stories, diagnostic stories, CZECH, Praxix, screen dumps, save/restore, low memory, cache sizes, complete games |
+| `host.sh` | Host-build suite: command line, unloadable stories, diagnostic stories, CZECH, Praxix, screen dumps, save/restore, `GRSAVE` save directories, low memory, cache sizes, complete games |
 | `run.sh` | The same areas checked on z16.exe in DOS, plus the Hercules adapter and DOS low-memory runs |
 | `zasm.py` | A small Z-code assembler (independently written for z16) |
 | `stories.py` | Builds the diagnostic and malformed stories with `zasm.py` |
@@ -105,3 +105,36 @@ write UMem, so `quetzal.py umem` turns z16's save into UMem for frotz
 to load, and z16 restores UMem too. `host.sh` runs all of this with the
 host build; `run.sh` runs the `nest` saves with z16.exe in DOS (frotz
 loading and writing its saves between the CGA and Hercules batches).
+
+## GRSAVE save directories
+
+Both suites build a games tree, `GAMES\ZORK123` with the three Zork
+stories (as `ZORK1.Z3`, `ZORK2.Z3`, `ZORK3.Z3`) and a copy of it moved
+under `MOVED`; `run.sh` also mounts a second drive, `D:` (the work
+directory's `D`), with `D:\DGAMES\ZORKD\ZORK1.Z3`. They check, with `GRSAVE` pointing at a save directory
+that does not exist yet:
+
+| | `host.sh` | `run.sh` (DOS) |
+|---|---|---|
+| unset, empty or blank `GRSAVE`: saves beside the story | ✓ | unset |
+| no save ever appears beside the stories while `GRSAVE` is set | ✓ | ✓ |
+| the directories made by the first save; the default name offered in full | ✓ | ✓ |
+| all three Zork games in one save directory, each restoring its own save | ✓ | ✓ |
+| an existing save directory: the save replaced, nothing left over | ✓ | ✓ |
+| the story given from within its directory, from the games root, with `..` and `.`, as an absolute path, drive-relative (`C:ZORK1.Z3`, and `D:ZORK1.Z3` in D:'s current directory while C:'s is elsewhere) | ✓ (not drive-relative) | ✓ |
+| `GRSAVE=D:\SAVES` with the stories on C: (a second mounted drive) | | ✓ |
+| a save drive that does not exist: refused and said, no save on C: | | ✓ |
+| the games root moved: the same saves found | ✓ | ✓ |
+| a bare name typed goes to the save directory; a path is used as typed | ✓ | ✓ |
+| a directory that cannot be made (a file in the way): the save fails and says so, nothing written elsewhere | ✓ | ✓ |
+| a restore from a missing save directory makes none | ✓ | ✓ |
+| a write failure in the save directory: the old save kept | ✓ | |
+| directory names in capitals and 8.3; a trailing separator; spaces around the value | ✓ | |
+| the length limit exactly: the longest `GRSAVE` that fits and one character more, without and with a trailing separator or colon | ✓ | |
+| the story's directory cannot be found (too long a current directory): default and bare names refused, a path used as typed, nothing saved beside the story | ✓ | |
+| an absolute `GRSAVE` (host: when the work directory's path leaves room; elsewhere `GRSAVE` is relative to z16's directory) | ✓ | ✓ |
+| a story in a root directory: `GRSAVE` not used, and said | | ✓ |
+| V5 auxiliary files in the save directory | ✓ | |
+
+`host.sh` unsets `GRSAVE` for everything else, and in `run.sh` the
+batch file clears it again after these steps.
